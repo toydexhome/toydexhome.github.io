@@ -1,0 +1,36 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ผู้แก้ไขได้: 2 อีเมลนี้เท่านั้น
+    function isEditor() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email in [
+             'rerk.th@gmail.com',
+             'sasiporn.yanil@gmail.com'
+           ];
+    }
+
+    // รูปเต็มและรูปย่อ: เปิดดูทีละรูปได้ถ้ารู้ ID (สุ่มยาว เดาไม่ได้) แต่ไล่ดูทั้งหมดไม่ได้
+    match /photos/{id} {
+      allow get: if true;
+      allow list, write: if isEditor();
+    }
+    match /thumbs/{id} {
+      allow get: if true;
+      allow list, write: if isEditor();
+    }
+
+    // ข้อมูลสำหรับลิงก์ดูอย่างเดียว (ไม่มีราคา) ต้องรู้รหัสลับในลิงก์
+    match /pub/{token}/{rest=**} {
+      allow get: if true;
+      allow list, write: if isEditor();
+    }
+
+    // ข้อมูลอื่นทั้งหมด: เฉพาะผู้แก้ไข
+    match /{document=**} {
+      allow read, write: if isEditor();
+    }
+  }
+}
