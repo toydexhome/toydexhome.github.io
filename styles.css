@@ -138,3 +138,5 @@ input[type=range]{padding:0;border:0}
 .tile .tags{position:absolute;top:8px;right:8px;display:flex;gap:4px}
 .tag{background:rgba(255,255,255,.92);color:var(--ink);border-radius:6px;padding:2px 6px;font-size:11px;font-weight:700;box-shadow:0 1px 2px rgba(0,0,0,.15)}
 .badge.box{background:#7c3aed}
+.pdate select{padding:9px 6px;font-size:15px}
+.pdate select:disabled{opacity:.45}

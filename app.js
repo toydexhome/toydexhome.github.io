@@ -184,7 +184,7 @@ function renderList(keepScroll) {
         ${opts("rm", f.rm, "ห้อง")}${opts("cb", f.cb, "ตู้")}
         ${opts("sh", f.sh, "ชั้น")}
         <select data-f="bx"><option value="">กล่อง: ทั้งหมด</option>${[...Object.entries(BOX), ["none", "ไม่ระบุ"]].map(([v, t]) => `<option value="${v}" ${f.bx === v ? "selected" : ""}>${t}</option>`).join("")}</select>
-        <select data-f="hd"><option value="">มือ: ทั้งหมด</option>${[...Object.entries(HAND), ["none", "ไม่ระบุ"]].map(([v, t]) => `<option value="${v}" ${f.hd === v ? "selected" : ""}>${t}</option>`).join("")}</select>
+        <select data-f="hd"><option value="">สภาพ: ทั้งหมด</option>${[...Object.entries(HAND), ["none", "ไม่ระบุ"]].map(([v, t]) => `<option value="${v}" ${f.hd === v ? "selected" : ""}>${t}</option>`).join("")}</select>
         <select data-f="sort">
           ${[["new", "ล่าสุด"], ["code", "รหัส"], ["name", "ชื่อ"], ["year", "ปีที่ออก"], ["price", "ราคา"]]
             .map(([v, t]) => `<option value="${v}" ${f.sort === v ? "selected" : ""}>เรียง: ${t}</option>`).join("")}
@@ -318,13 +318,13 @@ async function renderDetail(id, focusBox) {
       <dl class="kv">
         ${row("หมวดหมู่", esc(it.category))}${row("ประเภท", esc(it.type))}${row("ยี่ห้อ", esc(it.brand))}
         ${row("ซีรีส์", esc(it.series))}${row("ปีที่ออก", esc(it.year))}
-        ${row("กล่อง", BOX[it.box] || "ไม่ระบุ")}${row("มือ", HAND[it.hand] || "ไม่ระบุ")}
+        ${row("กล่อง", BOX[it.box] || "ไม่ระบุ")}${row("สภาพ", HAND[it.hand] || "ไม่ระบุ")}
         ${it.status === "owned" ? row("ที่เก็บ", "📍 " + esc(loc || "ยังไม่ระบุ")) : ""}
         ${hasBox && it.status !== "wish" ? row("ที่เก็บกล่อง", "📦 " + esc(bLoc)) : ""}
         ${row(it.status === "wish" ? "ราคาที่ตั้งใจ" : "ราคาซื้อ", it.price != null ? money(it.price) : "")}
-        ${row("วันที่ซื้อ", esc(it.buyDate))}${row("ซื้อจาก", esc(it.buyFrom))}
+        ${row("วันที่ซื้อ", esc(fmtPDate(it.buyDate)))}
         ${row("มูลค่าประเมิน", it.value != null ? money(it.value) : "")}
-        ${it.status === "sold" ? row("วันที่ขาย", esc(it.soldDate)) + row("ราคาขาย", it.soldPrice != null ? money(it.soldPrice) : "") +
+        ${it.status === "sold" ? row("วันที่ขาย", esc(fmtPDate(it.soldDate))) + row("ราคาขาย", it.soldPrice != null ? money(it.soldPrice) : "") +
           row("ขายให้/ช่องทาง", esc(it.soldTo)) + row("กำไร/ขาดทุน", profit != null ? `<b style="color:${profit >= 0 ? "var(--own)" : "var(--sold)"}">${profit >= 0 ? "+" : ""}${money(profit)}</b>` : "") : ""}
         ${row("หมายเหตุ", esc(it.notes).replace(/\n/g, "<br>"))}
       </dl>
@@ -377,6 +377,48 @@ async function renderDetail(id, focusBox) {
   };
 }
 
+// ---------- partial dates: "", "YYYY", "YYYY-MM", "YYYY-MM-DD" (ค.ศ.) ----------
+const TH_MON = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+function fmtPDate(v) {
+  if (!v) return "";
+  const [y, m, d] = String(v).split("-");
+  if (!m) return y;
+  if (!d) return `${TH_MON[+m - 1]} ${y}`;
+  return `${+d} ${TH_MON[+m - 1]} ${y}`;
+}
+function pdateField(id, val) {
+  const [y = "", m = "", d = ""] = String(val || "").split("-");
+  const nowY = new Date().getFullYear();
+  const years = []; for (let k = nowY; k >= 1960; k--) years.push(k);
+  return `<div class="row pdate" id="${id}">
+    <select data-p="y"><option value="">ปี (ค.ศ.)</option>${years.map((k) => `<option ${String(k) === y ? "selected" : ""}>${k}</option>`).join("")}</select>
+    <select data-p="m"><option value="">เดือน</option>${TH_MON.map((t, i) => `<option value="${String(i + 1).padStart(2, "0")}" ${+m === i + 1 ? "selected" : ""}>${t}</option>`).join("")}</select>
+    <select data-p="d" data-init="${d}"><option value="">วัน</option></select>
+    <button type="button" class="btn" data-p="today" style="flex:none;padding:8px 10px">วันนี้</button>
+  </div>`;
+}
+function bindPdate(id) {
+  const w = $("#" + id); if (!w) return;
+  const [Y, M, D] = ["y", "m", "d"].map((k) => w.querySelector(`[data-p=${k}]`));
+  const fillDays = (keep) => {
+    const n = Y.value && M.value ? new Date(+Y.value, +M.value, 0).getDate() : 31;
+    const cur = keep ?? D.value;
+    D.innerHTML = `<option value="">วัน</option>` + Array.from({ length: n }, (_, i) => `<option value="${String(i + 1).padStart(2, "0")}" ${+cur === i + 1 ? "selected" : ""}>${i + 1}</option>`).join("");
+  };
+  const sync = () => { M.disabled = !Y.value; if (!Y.value) M.value = ""; D.disabled = !M.value; if (!M.value) D.value = ""; };
+  fillDays(D.dataset.init); sync();
+  Y.onchange = () => { fillDays(); sync(); };
+  M.onchange = () => { fillDays(); sync(); };
+  w.querySelector("[data-p=today]").onclick = () => {
+    const t = new Date(); Y.value = String(t.getFullYear()); M.value = String(t.getMonth() + 1).padStart(2, "0"); fillDays(String(t.getDate())); sync();
+  };
+}
+function readPdate(id) {
+  const w = $("#" + id); if (!w) return "";
+  const [y, m, d] = ["y", "m", "d"].map((k) => w.querySelector(`[data-p=${k}]`).value);
+  return !y ? "" : !m ? y : !d ? `${y}-${m}` : `${y}-${m}-${d}`;
+}
+
 // ---------- form ----------
 function dl(id, key) {
   return `<datalist id="${id}">${(S.lists[key] || []).map((v) => `<option value="${esc(v)}">`).join("")}</datalist>`;
@@ -419,7 +461,7 @@ async function renderForm(id) {
 
       <div class="row">
         <div><label>กล่อง</label><div class="seg" id="segBox">${Object.entries(BOX).map(([k, t]) => `<button type="button" data-v="${k}" class="pk ${it.box === k ? "on" : ""}">${t}</button>`).join("")}</div></div>
-        <div><label>มือหนึ่ง / มือสอง</label><div class="seg" id="segHand">${Object.entries(HAND).map(([k, t]) => `<button type="button" data-v="${k}" class="pk ${it.hand === k ? "on" : ""}">${t}</button>`).join("")}</div></div>
+        <div><label>สภาพ</label><div class="seg" id="segHand">${Object.entries(HAND).map(([k, t]) => `<button type="button" data-v="${k}" class="pk ${it.hand === k ? "on" : ""}">${t}</button>`).join("")}</div></div>
       </div>
       <div class="muted small" style="margin-top:4px">กดซ้ำเพื่อยกเลิกการเลือก (ไม่ระบุ)</div>
 
@@ -456,15 +498,14 @@ async function renderForm(id) {
         <h3 id="priceTitle">การซื้อ</h3>
         <div class="row">
           <div><label id="priceLabel">ราคาซื้อ (บาท)</label><input id="price" type="number" inputmode="decimal" value="${v("price")}"></div>
-          <div class="ownOnly"><label>วันที่ซื้อ</label><input id="buyDate" type="date" value="${v("buyDate")}"></div>
         </div>
-        <div class="ownOnly"><label>ซื้อจาก</label><input id="buyFrom" value="${v("buyFrom")}" placeholder="ร้าน / ช่องทาง"></div>
+        <div class="ownOnly"><label>วันที่ซื้อ <span class="muted">(ใส่แค่ปี หรือปี+เดือนก็ได้)</span></label>${pdateField("buyDate", it.buyDate)}</div>
       </div>
 
       <div id="soldBox">
         <h3>การขาย</h3>
+        <label>วันที่ขาย <span class="muted">(ใส่แค่ปี หรือปี+เดือนก็ได้)</span></label>${pdateField("soldDate", it.soldDate)}
         <div class="row">
-          <div><label>วันที่ขาย</label><input id="soldDate" type="date" value="${v("soldDate")}"></div>
           <div><label>ราคาขาย (บาท)</label><input id="soldPrice" type="number" inputmode="decimal" value="${v("soldPrice")}"></div>
         </div>
         <label>ขายให้ / ช่องทาง</label><input id="soldTo" value="${v("soldTo")}">
@@ -505,6 +546,7 @@ async function renderForm(id) {
     $("#boxLocBox").classList.toggle("hidden", $("#boxWith").checked);
   };
   pk("#segBox", () => box, (v) => { box = v; syncBox(); }); pk("#segHand", () => hand, (v) => (hand = v));
+  bindPdate("buyDate"); bindPdate("soldDate");
   $("#boxWith").onchange = syncBox; syncBox();
   const onBoxFile = async (e) => {
     const file = e.target.files?.[0]; e.target.value = "";
@@ -535,8 +577,8 @@ async function renderForm(id) {
       boxShelf: box === "yes" && !$("#boxWith").checked ? g("boxShelf") : "",
       category: g("category"), type: g("type"), brand: g("brand"), series: g("series"),
       year: num(g("year")), price: num(g("price")), value: num(g("value")),
-      buyDate: status === "wish" ? "" : g("buyDate"), buyFrom: status === "wish" ? "" : g("buyFrom"),
-      soldDate: status === "sold" ? g("soldDate") : "", soldPrice: status === "sold" ? num(g("soldPrice")) : null, soldTo: status === "sold" ? g("soldTo") : "",
+      buyDate: status === "wish" ? "" : readPdate("buyDate"),
+      soldDate: status === "sold" ? readPdate("soldDate") : "", soldPrice: status === "sold" ? num(g("soldPrice")) : null, soldTo: status === "sold" ? g("soldTo") : "",
       room: status === "owned" ? g("room") : "", cabinet: status === "owned" ? g("cabinet") : "", shelf: status === "owned" ? g("shelf") : "",
       notes: g("notes"), demo: !!it.demo,
     };
@@ -606,7 +648,7 @@ async function saveItem(id, data, old, newPhoto, prevStatus, newBoxPhoto) {
   const ob = [old.boxRoom, old.boxCabinet, old.boxShelf].join("|"), nb = [data.boxRoom, data.boxCabinet, data.boxShelf].join("|");
   if (data.box === "yes" && (ob !== nb || old.boxWith !== data.boxWith)) notes.push("ย้ายกล่อง: " + (data.boxWith === false ? [data.boxRoom, data.boxCabinet, data.boxShelf].filter(Boolean).join(" / ") || "ไม่ระบุ" : "อยู่คู่กับตัวสินค้า"));
   const b = writeBatch(db);
-  b.set(doc(db, "items", id), { ...data, updatedAt: now, history: arrayUnion({ at: now, by, note: notes.join(" · ") }) }, { merge: true });
+  b.set(doc(db, "items", id), { ...data, buyFrom: deleteField(), updatedAt: now, history: arrayUnion({ at: now, by, note: notes.join(" · ") }) }, { merge: true });
   b.set(doc(db, "index", "c" + (old.ch ?? s.ch ?? 0)), { items: { [id]: summaryOf(data, old.code, old.seq, old.ch ?? s.ch ?? 0, pv, bpv) } }, { merge: true });
   if (data.box === "yes" && newBoxPhoto) {
     b.set(doc(db, "photos", id + "_b"), { d: newBoxPhoto.full, v: bpv });
@@ -861,7 +903,7 @@ async function seedDemo() {
       btn.textContent = `กำลังใส่… ${++i}/${DEMO.length}`;
       const d = {
         name, status, category, type, brand, series, year, price, value: null,
-        buyDate: status === "wish" ? "" : `${year}-0${(i % 9) + 1}-15`, buyFrom: status === "wish" ? "" : "ร้านของเล่น (ตัวอย่าง)",
+        buyDate: status === "wish" ? "" : (i % 3 === 0 ? `${year}` : i % 3 === 1 ? `${year}-0${(i % 9) + 1}` : `${year}-0${(i % 9) + 1}-15`),
         soldDate: status === "sold" ? "2026-11-20" : "", soldPrice: status === "sold" ? Math.round(price * 1.6) : null, soldTo: status === "sold" ? "ขายออนไลน์ (ตัวอย่าง)" : "",
         room: loc?.[0] || "", cabinet: loc?.[1] || "", shelf: loc?.[2] || "",
         notes: "ข้อมูลตัวอย่าง", demo: true,
@@ -893,7 +935,7 @@ async function unseedDemo() {
 
 function exportCsv() {
   const cols = [["c", "รหัส"], ["n", "ชื่อ"], ["st", "สถานะ"], ["cat", "หมวดหมู่"], ["typ", "ประเภท"], ["br", "ยี่ห้อ"], ["ser", "ซีรีส์"],
-    ["yr", "ปีที่ออก"], ["bx", "กล่อง"], ["bloc", "ที่เก็บกล่อง"], ["hd", "มือ"], ["pr", "ราคาซื้อ/ตั้งใจ"], ["val", "มูลค่าประเมิน"], ["sp", "ราคาขาย"], ["rm", "ห้อง"], ["cb", "ตู้"], ["sh", "ชั้น"]];
+    ["yr", "ปีที่ออก"], ["bx", "กล่อง"], ["bloc", "ที่เก็บกล่อง"], ["hd", "สภาพ"], ["pr", "ราคาซื้อ/ตั้งใจ"], ["val", "มูลค่าประเมิน"], ["sp", "ราคาขาย"], ["rm", "ห้อง"], ["cb", "ตู้"], ["sh", "ชั้น"]];
   const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
   const rows = [...S.items.values()].sort((a, b) => a.seq - b.seq)
     .map((s) => cols.map(([k]) => q(k === "st" ? STATUS[s.st] : k === "bx" ? BOX[s.bx] : k === "bloc" ? (s.bx === "yes" ? boxLoc(s) : "") : k === "hd" ? HAND[s.hd] : s[k])).join(","));
