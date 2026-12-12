@@ -12,6 +12,8 @@ import { firebaseConfig } from "./firebase-config.js";
 const EDITORS = ["rerk.th@gmail.com", "sasiporn.yanil@gmail.com"];
 const CHUNK_SIZE = 1500;
 const STATUS = { owned: "มีในคลัง", wish: "Wish list", sold: "ขายแล้ว" };
+const BOX = { yes: "มีกล่อง", no: "ไม่มีกล่อง" };
+const HAND = { new: "มือหนึ่ง", used: "มือสอง" };
 const LIST_KEYS = {
   categories: "หมวดหมู่", types: "ประเภท", brands: "ยี่ห้อ", series: "ซีรีส์/คอลเลกชัน",
   rooms: "ห้อง/โซน", cabinets: "ตู้", shelves: "ชั้น"
@@ -32,7 +34,7 @@ const S = {
   lists: { categories: [], types: [], brands: [], series: [], rooms: [], cabinets: [], shelves: [], seriesTotal: {}, prefix: "OT" },
   items: new Map(),           // id -> summary
   ready: false,
-  f: { q: "", status: "all", cat: "", typ: "", br: "", ser: "", rm: "", cb: "", sh: "", sort: "new" },
+  f: { q: "", status: "all", cat: "", typ: "", br: "", ser: "", rm: "", cb: "", sh: "", bx: "", hd: "", sort: "new" },
   unsub: [],
 };
 const thumbCache = new Map(); // id -> {v, d}
@@ -118,10 +120,10 @@ function route() {
     if (it) location.replace("#/item/" + it.id); else view().innerHTML = `<div class="center">ไม่พบรหัส ${esc(code)}<br><a href="#/">กลับหน้ารายการ</a></div>`; return; }
   if (p1 === "l" && p2) { const code = decodeURIComponent(p2).toUpperCase(); const key = Object.keys(S.lists.locCodes || {}).find((k) => S.lists.locCodes[k] === code);
     if (!key) { view().innerHTML = `<div class="center">ไม่พบที่เก็บรหัส ${esc(code)}<br><a href="#/">กลับหน้ารายการ</a></div>`; return; }
-    const [r, c, sh] = key.split("|"); Object.assign(S.f, { q: "", status: "all", cat: "", typ: "", br: "", ser: "", rm: r, cb: c, sh });
+    const [r, c, sh] = key.split("|"); Object.assign(S.f, { q: "", status: "all", cat: "", typ: "", br: "", ser: "", bx: "", hd: "", rm: r, cb: c, sh });
     S._showF = true; location.replace("#/"); return; }
   if (p1 === "loc") { const parts = h.split("/").slice(2).map((x) => { const d = decodeURIComponent(x || ""); return d === "-" ? "" : d; });
-    Object.assign(S.f, { q: "", status: "all", cat: "", typ: "", br: "", ser: "", rm: parts[0] || "", cb: parts[1] || "", sh: parts[2] || "" });
+    Object.assign(S.f, { q: "", status: "all", cat: "", typ: "", br: "", ser: "", bx: "", hd: "", rm: parts[0] || "", cb: parts[1] || "", sh: parts[2] || "" });
     S._showF = true; location.replace("#/"); return; }
   if (p1 === "scan") { on("scan"); renderScan(); return; }
   if (p1 && p1.startsWith("labels")) { on("labels"); renderLabels(); return; }
@@ -138,6 +140,7 @@ function filtered() {
   let arr = [...S.items.values()].filter((s) => {
     if (f.status !== "all" && s.st !== f.status) return false;
     for (const k of ["cat", "typ", "br", "ser", "rm", "cb", "sh"]) if (f[k] && s[k] !== f[k]) return false;
+    for (const k of ["bx", "hd"]) if (f[k] && (f[k] === "none" ? !!s[k] : s[k] !== f[k])) return false;
     if (q) {
       const hay = [s.c, s.n, s.br, s.ser, s.cat, s.typ, s.yr].join(" ").toLowerCase();
       if (!hay.includes(q)) return false;
@@ -178,6 +181,8 @@ function renderList(keepScroll) {
         ${opts("br", f.br, "ยี่ห้อ")}${opts("ser", f.ser, "ซีรีส์")}
         ${opts("rm", f.rm, "ห้อง")}${opts("cb", f.cb, "ตู้")}
         ${opts("sh", f.sh, "ชั้น")}
+        <select data-f="bx"><option value="">กล่อง: ทั้งหมด</option>${[...Object.entries(BOX), ["none", "ไม่ระบุ"]].map(([v, t]) => `<option value="${v}" ${f.bx === v ? "selected" : ""}>${t}</option>`).join("")}</select>
+        <select data-f="hd"><option value="">มือ: ทั้งหมด</option>${[...Object.entries(HAND), ["none", "ไม่ระบุ"]].map(([v, t]) => `<option value="${v}" ${f.hd === v ? "selected" : ""}>${t}</option>`).join("")}</select>
         <select data-f="sort">
           ${[["new", "ล่าสุด"], ["code", "รหัส"], ["name", "ชื่อ"], ["year", "ปีที่ออก"], ["price", "ราคา"]]
             .map(([v, t]) => `<option value="${v}" ${f.sort === v ? "selected" : ""}>เรียง: ${t}</option>`).join("")}
@@ -218,6 +223,7 @@ function drawGrid() {
   g.innerHTML = arr.map((s) => `
     <a class="tile" href="#/item/${s.id}">
       <span class="badge ${s.st}">${STATUS[s.st]}</span>
+      ${s.bx || s.hd ? `<span class="tags">${s.bx === "yes" ? `<span class="tag">📦</span>` : s.bx === "no" ? `<span class="tag">ไม่มีกล่อง</span>` : ""}${s.hd === "used" ? `<span class="tag">มือ2</span>` : s.hd === "new" ? `<span class="tag">มือ1</span>` : ""}</span>` : ""}
       <div class="ph" data-thumb="${s.id}" data-v="${s.pv || 0}">${s.pv ? "" : "🧸"}</div>
       <div class="meta">
         <div class="code">${esc(s.c)}</div>
@@ -275,6 +281,7 @@ async function renderDetail(id) {
       <dl class="kv">
         ${row("หมวดหมู่", esc(it.category))}${row("ประเภท", esc(it.type))}${row("ยี่ห้อ", esc(it.brand))}
         ${row("ซีรีส์", esc(it.series))}${row("ปีที่ออก", esc(it.year))}
+        ${row("กล่อง", BOX[it.box] || "ไม่ระบุ")}${row("มือ", HAND[it.hand] || "ไม่ระบุ")}
         ${it.status === "owned" ? row("ที่เก็บ", "📍 " + esc(loc || "ยังไม่ระบุ")) : ""}
         ${row(it.status === "wish" ? "ราคาที่ตั้งใจ" : "ราคาซื้อ", it.price != null ? money(it.price) : "")}
         ${row("วันที่ซื้อ", esc(it.buyDate))}${row("ซื้อจาก", esc(it.buyFrom))}
@@ -354,6 +361,12 @@ async function renderForm(id) {
         ${Object.entries(STATUS).map(([k, t]) => `<button type="button" data-s="${k}" class="${k} ${it.status === k ? "on" : ""}">${t}</button>`).join("")}
       </div>
 
+      <div class="row">
+        <div><label>กล่อง</label><div class="seg" id="segBox">${Object.entries(BOX).map(([k, t]) => `<button type="button" data-v="${k}" class="pk ${it.box === k ? "on" : ""}">${t}</button>`).join("")}</div></div>
+        <div><label>มือหนึ่ง / มือสอง</label><div class="seg" id="segHand">${Object.entries(HAND).map(([k, t]) => `<button type="button" data-v="${k}" class="pk ${it.hand === k ? "on" : ""}">${t}</button>`).join("")}</div></div>
+      </div>
+      <div class="muted small" style="margin-top:4px">กดซ้ำเพื่อยกเลิกการเลือก (ไม่ระบุ)</div>
+
       <label>ชื่อสินค้า *</label><input id="name" value="${v("name")}" placeholder="เช่น ชื่อรุ่น / ชื่อตัวละคร">
       <div class="row">
         <div><label>หมวดหมู่</label><input id="category" list="dlc" value="${v("category")}">${dl("dlc", "categories")}</div>
@@ -408,6 +421,12 @@ async function renderForm(id) {
     document.querySelectorAll("#seg button").forEach((b) => b.classList.toggle("on", b.dataset.s === status));
   };
   document.querySelectorAll("#seg button").forEach((b) => (b.onclick = () => { status = b.dataset.s; sync(); }));
+  let box = it.box || null, hand = it.hand || null;
+  const pk = (sel, get, set) => document.querySelectorAll(sel + " button").forEach((b) => (b.onclick = () => {
+    set(get() === b.dataset.v ? null : b.dataset.v);
+    document.querySelectorAll(sel + " button").forEach((x) => x.classList.toggle("on", x.dataset.v === get()));
+  }));
+  pk("#segBox", () => box, (v) => (box = v)); pk("#segHand", () => hand, (v) => (hand = v));
   sync();
 
   const onFile = async (e) => {
@@ -423,7 +442,7 @@ async function renderForm(id) {
   $("#save").onclick = async () => {
     const g = (k) => $("#" + k).value.trim();
     const data = {
-      name: g("name"), status,
+      name: g("name"), status, box, hand,
       category: g("category"), type: g("type"), brand: g("brand"), series: g("series"),
       year: num(g("year")), price: num(g("price")), value: num(g("value")),
       buyDate: status === "wish" ? "" : g("buyDate"), buyFrom: status === "wish" ? "" : g("buyFrom"),
@@ -448,7 +467,7 @@ async function renderForm(id) {
 function summaryOf(d, code, seq, ch, pv) {
   return {
     c: code, seq, ch, n: d.name, st: d.status,
-    cat: d.category || null, typ: d.type || null, br: d.brand || null, ser: d.series || null,
+    bx: d.box || null, hd: d.hand || null, cat: d.category || null, typ: d.type || null, br: d.brand || null, ser: d.series || null,
     yr: d.year ?? null, pr: d.price ?? null, val: d.value ?? null, sp: d.soldPrice ?? null,
     rm: d.room || null, cb: d.cabinet || null, sh: d.shelf || null, pv: pv || 0, u: Date.now(), dm: d.demo ? 1 : 0,
   };
@@ -722,6 +741,7 @@ async function seedDemo() {
         soldDate: status === "sold" ? "2026-11-20" : "", soldPrice: status === "sold" ? Math.round(price * 1.6) : null, soldTo: status === "sold" ? "ขายออนไลน์ (ตัวอย่าง)" : "",
         room: loc?.[0] || "", cabinet: loc?.[1] || "", shelf: loc?.[2] || "",
         notes: "ข้อมูลตัวอย่าง", demo: true,
+        box: i % 3 === 0 ? "no" : "yes", hand: status === "sold" || i % 4 === 0 ? "used" : "new",
       };
       await saveItem(null, d, {}, drawToy(kind, col, bg), status);
       await addToLists(d);
@@ -747,10 +767,10 @@ async function unseedDemo() {
 
 function exportCsv() {
   const cols = [["c", "รหัส"], ["n", "ชื่อ"], ["st", "สถานะ"], ["cat", "หมวดหมู่"], ["typ", "ประเภท"], ["br", "ยี่ห้อ"], ["ser", "ซีรีส์"],
-    ["yr", "ปีที่ออก"], ["pr", "ราคาซื้อ/ตั้งใจ"], ["val", "มูลค่าประเมิน"], ["sp", "ราคาขาย"], ["rm", "ห้อง"], ["cb", "ตู้"], ["sh", "ชั้น"]];
+    ["yr", "ปีที่ออก"], ["bx", "กล่อง"], ["hd", "มือ"], ["pr", "ราคาซื้อ/ตั้งใจ"], ["val", "มูลค่าประเมิน"], ["sp", "ราคาขาย"], ["rm", "ห้อง"], ["cb", "ตู้"], ["sh", "ชั้น"]];
   const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
   const rows = [...S.items.values()].sort((a, b) => a.seq - b.seq)
-    .map((s) => cols.map(([k]) => q(k === "st" ? STATUS[s.st] : s[k])).join(","));
+    .map((s) => cols.map(([k]) => q(k === "st" ? STATUS[s.st] : k === "bx" ? BOX[s.bx] : k === "hd" ? HAND[s.hd] : s[k])).join(","));
   const csv = "﻿" + cols.map(([, t]) => q(t)).join(",") + "\n" + rows.join("\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
