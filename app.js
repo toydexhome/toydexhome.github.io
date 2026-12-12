@@ -116,8 +116,9 @@ function route() {
   const on = (t) => document.querySelector(`.bottomnav a[data-tab=${t}]`)?.classList.add("on");
   window.scrollTo(0, 0);
   stopScan();
-  if (p1 === "c" && p2) { const code = decodeURIComponent(p2).toUpperCase(); const it = [...S.items.values()].find((x) => (x.c || "").toUpperCase() === code);
-    if (it) location.replace("#/item/" + it.id); else view().innerHTML = `<div class="center">ไม่พบรหัส ${esc(code)}<br><a href="#/">กลับหน้ารายการ</a></div>`; return; }
+  if ((p1 === "c" || p1 === "b") && p2) { let code = decodeURIComponent(p2).toUpperCase(); let isBox = p1 === "b" || /-B$/.test(code); if (/-B$/.test(code)) code = code.slice(0, -2);
+    const it = [...S.items.values()].find((x) => (x.c || "").toUpperCase() === code);
+    if (it) location.replace("#/item/" + it.id + (isBox ? "/box" : "")); else view().innerHTML = `<div class="center">ไม่พบรหัส ${esc(code)}<br><a href="#/">กลับหน้ารายการ</a></div>`; return; }
   if (p1 === "l" && p2) { const code = decodeURIComponent(p2).toUpperCase(); const key = Object.keys(S.lists.locCodes || {}).find((k) => S.lists.locCodes[k] === code);
     if (!key) { view().innerHTML = `<div class="center">ไม่พบที่เก็บรหัส ${esc(code)}<br><a href="#/">กลับหน้ารายการ</a></div>`; return; }
     const [r, c, sh] = key.split("|"); Object.assign(S.f, { q: "", status: "all", cat: "", typ: "", br: "", ser: "", bx: "", hd: "", rm: r, cb: c, sh });
@@ -128,7 +129,7 @@ function route() {
   if (p1 === "scan") { on("scan"); renderScan(); return; }
   if (p1 && p1.startsWith("labels")) { on("labels"); renderLabels(); return; }
   if (p1 === "new") { on("new"); renderForm(null); }
-  else if (p1 === "item" && p2) { on("list"); renderDetail(p2); }
+  else if (p1 === "item" && p2) { on("list"); renderDetail(p2, h.split("/")[3] === "box"); }
   else if (p1 === "edit" && p2) { on("list"); renderForm(p2); }
   else if (p1 === "settings") { on("settings"); renderSettings(); }
   else { on("list"); renderList(); }
@@ -139,7 +140,8 @@ function filtered() {
   const f = S.f, q = f.q.trim().toLowerCase();
   let arr = [...S.items.values()].filter((s) => {
     if (f.status !== "all" && s.st !== f.status) return false;
-    for (const k of ["cat", "typ", "br", "ser", "rm", "cb", "sh"]) if (f[k] && s[k] !== f[k]) return false;
+    for (const k of ["cat", "typ", "br", "ser"]) if (f[k] && s[k] !== f[k]) return false;
+    if ((f.rm || f.cb || f.sh) && !itemAt(s) && !boxAt(s)) return false;
     for (const k of ["bx", "hd"]) if (f[k] && (f[k] === "none" ? !!s[k] : s[k] !== f[k])) return false;
     if (q) {
       const hay = [s.c, s.n, s.br, s.ser, s.cat, s.typ, s.yr].join(" ").toLowerCase();
@@ -202,6 +204,41 @@ function renderList(keepScroll) {
   if (keepScroll) window.scrollTo(0, y);
 }
 
+const itemAt = (s, f = S.f) => (!f.rm || s.rm === f.rm) && (!f.cb || s.cb === f.cb) && (!f.sh || s.sh === f.sh);
+const boxAt = (s, f = S.f) => s.bx === "yes" && s.bw === 0 && (!f.rm || s.brm === f.rm) && (!f.cb || s.bcb === f.cb) && (!f.sh || s.bsh === f.sh);
+const boxLoc = (s) => (s.bw === 0 ? [s.brm, s.bcb, s.bsh].filter(Boolean).join(" / ") || "ยังไม่ระบุที่เก็บกล่อง" : "อยู่คู่กับตัวสินค้า");
+function boxTag(s) {
+  if (s.bx === "yes") return `<span class="tag">${s.bw === 0 ? "📦↗" : "📦"}</span>`;
+  if (s.bx === "no") return `<span class="tag">ไม่มีกล่อง</span>`;
+  return "";
+}
+function tileHtml(s) {
+  return `
+    <a class="tile" href="#/item/${s.id}">
+      <span class="badge ${s.st}">${STATUS[s.st]}</span>
+      ${s.bx || s.hd ? `<span class="tags">${boxTag(s)}${s.hd === "used" ? `<span class="tag">มือ2</span>` : s.hd === "new" ? `<span class="tag">มือ1</span>` : ""}</span>` : ""}
+      <div class="ph" data-thumb="${s.id}" data-v="${s.pv || 0}">${s.pv ? "" : "🧸"}</div>
+      <div class="meta">
+        <div class="code">${esc(s.c)}</div>
+        <div class="name">${esc(s.n)}</div>
+        <div class="sub">${esc([s.br, s.yr].filter(Boolean).join(" · ") || "-")}</div>
+        <div class="sub">${s.st === "owned" ? "📍 " + esc([s.rm, s.cb, s.sh].filter(Boolean).join(" / ") || "ยังไม่ระบุที่เก็บ") : money(s.st === "sold" ? s.sp : s.pr)}</div>
+      </div>
+    </a>`;
+}
+function boxTileHtml(s) {
+  const tid = s.bpv ? s.id + "_b" : s.id, tv = s.bpv || s.pv || 0;
+  return `
+    <a class="tile" href="#/item/${s.id}/box">
+      <span class="badge box">📦 กล่อง</span>
+      <div class="ph" data-thumb="${tid}" data-v="${tv}">${tv ? "" : "📦"}</div>
+      <div class="meta">
+        <div class="code">${esc(s.c)}-B</div>
+        <div class="name">${esc(s.n)}</div>
+        <div class="sub">ตัวสินค้าอยู่: ${esc([s.rm, s.cb, s.sh].filter(Boolean).join(" / ") || STATUS[s.st])}</div>
+      </div>
+    </a>`;
+}
 function drawGrid() {
   const arr = filtered();
   const f = S.f;
@@ -220,18 +257,13 @@ function drawGrid() {
   $("#stats").innerHTML = `<span>${arr.length} ชิ้น</span><span>มูลค่าในคลัง ${money(val)}</span>`;
   const g = $("#grid");
   if (!arr.length) { g.innerHTML = `<div class="center muted" style="grid-column:1/-1">ยังไม่มีของเล่น${S.items.size ? "ที่ตรงเงื่อนไข" : " กด ＋ เพิ่ม ด้านล่างได้เลย"}</div>`; return; }
-  g.innerHTML = arr.map((s) => `
-    <a class="tile" href="#/item/${s.id}">
-      <span class="badge ${s.st}">${STATUS[s.st]}</span>
-      ${s.bx || s.hd ? `<span class="tags">${s.bx === "yes" ? `<span class="tag">📦</span>` : s.bx === "no" ? `<span class="tag">ไม่มีกล่อง</span>` : ""}${s.hd === "used" ? `<span class="tag">มือ2</span>` : s.hd === "new" ? `<span class="tag">มือ1</span>` : ""}</span>` : ""}
-      <div class="ph" data-thumb="${s.id}" data-v="${s.pv || 0}">${s.pv ? "" : "🧸"}</div>
-      <div class="meta">
-        <div class="code">${esc(s.c)}</div>
-        <div class="name">${esc(s.n)}</div>
-        <div class="sub">${esc([s.br, s.yr].filter(Boolean).join(" · ") || "-")}</div>
-        <div class="sub">${s.st === "owned" ? "📍 " + esc([s.rm, s.cb, s.sh].filter(Boolean).join(" / ") || "ยังไม่ระบุที่เก็บ") : money(s.st === "sold" ? s.sp : s.pr)}</div>
-      </div>
-    </a>`).join("");
+  if (f.rm || f.cb || f.sh) {
+    const items = arr.filter((s) => itemAt(s)), boxes = arr.filter((s) => boxAt(s));
+    g.innerHTML = `<h3 style="grid-column:1/-1;margin:4px 0">🧸 ของเล่นที่นี่ (${items.length})</h3>` +
+      (items.map(tileHtml).join("") || `<div class="muted small" style="grid-column:1/-1">-</div>`) +
+      `<h3 style="grid-column:1/-1;margin:12px 0 4px">📦 กล่องที่นี่ (${boxes.length})</h3>` +
+      (boxes.map(boxTileHtml).join("") || `<div class="muted small" style="grid-column:1/-1">-</div>`);
+  } else g.innerHTML = arr.map(tileHtml).join("");
   observeThumbs();
 }
 
@@ -260,7 +292,7 @@ async function loadThumb(id, v) {
 }
 
 // ---------- detail ----------
-async function renderDetail(id) {
+async function renderDetail(id, focusBox) {
   const s = S.items.get(id);
   if (!s) { view().innerHTML = `<div class="center">ไม่พบรายการนี้ <br><a href="#/">กลับหน้ารายการ</a></div>`; return; }
   view().innerHTML = `<div class="center muted">กำลังโหลด…</div>`;
@@ -268,6 +300,10 @@ async function renderDetail(id) {
   try { it = (await getDoc(doc(db, "items", id))).data() || {}; } catch (e) { toast("โหลดไม่ได้: " + e.code); }
   let photo = null;
   if (s.pv) { try { photo = (await getDoc(doc(db, "photos", id))).data()?.d; } catch { } }
+  let boxPhoto = null;
+  if (s.bpv) { try { boxPhoto = (await getDoc(doc(db, "photos", id + "_b"))).data()?.d; } catch { } }
+  const hasBox = it.box === "yes";
+  const bLoc = it.boxWith === false ? [it.boxRoom, it.boxCabinet, it.boxShelf].filter(Boolean).join(" / ") || "ยังไม่ระบุ" : "อยู่คู่กับตัวสินค้า";
   const loc = [it.room, it.cabinet, it.shelf].filter(Boolean).join(" / ");
   const profit = it.status === "sold" && it.soldPrice != null && it.price != null ? it.soldPrice - it.price : null;
   const row = (k, v) => (v == null || v === "" ? "" : `<dt>${k}</dt><dd>${v}</dd>`);
@@ -276,6 +312,7 @@ async function renderDetail(id) {
       <div class="row" style="margin-bottom:10px"><a href="#/" style="flex:none">← กลับ</a><span></span>
         <span class="badge ${it.status}" style="flex:none">${STATUS[it.status] || ""}</span></div>
       ${photo ? `<img class="detail-photo" src="${photo}" alt="">` : `<div class="detail-photo" style="display:grid;place-items:center;font-size:64px">🧸</div>`}
+      ${hasBox && boxPhoto ? `<a href="#/item/${id}/box" class="small" style="display:block;text-align:center;margin-top:6px">📦 ดูรูปกล่อง ↓</a>` : ""}
       <div class="muted small" style="margin-top:12px;font-weight:700">${esc(it.code)}</div>
       <h2 style="margin-top:2px">${esc(it.name)}</h2>
       <dl class="kv">
@@ -283,6 +320,7 @@ async function renderDetail(id) {
         ${row("ซีรีส์", esc(it.series))}${row("ปีที่ออก", esc(it.year))}
         ${row("กล่อง", BOX[it.box] || "ไม่ระบุ")}${row("มือ", HAND[it.hand] || "ไม่ระบุ")}
         ${it.status === "owned" ? row("ที่เก็บ", "📍 " + esc(loc || "ยังไม่ระบุ")) : ""}
+        ${hasBox && it.status !== "wish" ? row("ที่เก็บกล่อง", "📦 " + esc(bLoc)) : ""}
         ${row(it.status === "wish" ? "ราคาที่ตั้งใจ" : "ราคาซื้อ", it.price != null ? money(it.price) : "")}
         ${row("วันที่ซื้อ", esc(it.buyDate))}${row("ซื้อจาก", esc(it.buyFrom))}
         ${row("มูลค่าประเมิน", it.value != null ? money(it.value) : "")}
@@ -296,6 +334,20 @@ async function renderDetail(id) {
         ${it.status === "owned" ? `<button class="btn" id="toSold">💰 ขายแล้ว</button>` : ""}
       </div>
     </div>
+    ${hasBox ? `<div class="card" id="boxCard">
+      <h3 style="margin-top:0">📦 กล่อง · ${esc(it.code)}-B</h3>
+      ${boxPhoto ? `<img class="detail-photo" src="${boxPhoto}" alt="">` : `<div class="muted small">ยังไม่มีรูปกล่อง (เพิ่มได้ที่ปุ่มแก้ไข)</div>`}
+      <dl class="kv" style="margin-top:10px">
+        <dt>ที่เก็บกล่อง</dt><dd>📦 ${esc(bLoc)}</dd>
+        <dt>ตัวสินค้าอยู่</dt><dd>📍 ${esc(it.status === "owned" ? loc || "ยังไม่ระบุ" : STATUS[it.status])}</dd>
+      </dl>
+      <div class="qrbox" style="margin-top:10px">
+        <img src="${qrDataUrl(itemUrl(it.code + "-B"), 4)}" alt="QR กล่อง">
+        <div><b>${esc(it.code)}-B</b><div class="muted small">QR สำหรับติดกล่อง</div>
+          <div class="small">${S.items.get(id)?.lpb ? "✅ พิมพ์ฉลากกล่องแล้ว" : "ยังไม่ได้พิมพ์ฉลากกล่อง"}</div>
+          <a class="btn" style="margin-top:8px" href="#/labels?box=${id}">🏷️ พิมพ์ฉลากกล่อง</a></div>
+      </div>
+    </div>` : ""}
     <div class="card qrbox">
       <img src="${qrDataUrl(itemUrl(it.code), 4)}" alt="QR">
       <div><b>${esc(it.code)}</b><div class="muted small">สแกน QR นี้เพื่อเปิดหน้านี้</div>
@@ -309,6 +361,7 @@ async function renderDetail(id) {
       </ul>
     </div>
     <button class="btn danger block" id="del">🗑 ลบรายการนี้</button>`;
+  if (focusBox && $("#boxCard")) { const bc = $("#boxCard"); bc.scrollIntoView({ block: "start" }); bc.style.outline = "3px solid var(--pri)"; }
   const go = (st) => { location.hash = `#/edit/${id}?status=${st}`; };
   $("#toOwned") && ($("#toOwned").onclick = () => go("owned"));
   $("#toSold") && ($("#toSold").onclick = () => go("sold"));
@@ -317,6 +370,7 @@ async function renderDetail(id) {
     try {
       const b = writeBatch(db);
       b.delete(doc(db, "items", id)); b.delete(doc(db, "photos", id)); b.delete(doc(db, "thumbs", id));
+      b.delete(doc(db, "photos", id + "_b")); b.delete(doc(db, "thumbs", id + "_b"));
       b.update(doc(db, "index", "c" + (s.ch || 0)), { [`items.${id}`]: deleteField() });
       await b.commit(); toast("ลบแล้ว"); location.hash = "#/";
     } catch (e) { toast("ลบไม่สำเร็จ: " + e.code); }
@@ -344,6 +398,8 @@ async function renderForm(id) {
   if (it.status === "sold" && !it.soldDate) it.soldDate = new Date().toISOString().slice(0, 10);
   if (it.status === "owned" && prevStatus === "wish" && !it.buyDate) it.buyDate = new Date().toISOString().slice(0, 10);
   let newPhoto = null; // {full, thumb}
+  let newBoxPhoto = null, boxPhoto = null;
+  if (!isNew && S.items.get(id)?.bpv) { try { boxPhoto = (await getDoc(doc(db, "photos", id + "_b"))).data()?.d || null; } catch { } }
 
   const v = (k) => esc(it[k] ?? "");
   view().innerHTML = `
@@ -366,6 +422,24 @@ async function renderForm(id) {
         <div><label>มือหนึ่ง / มือสอง</label><div class="seg" id="segHand">${Object.entries(HAND).map(([k, t]) => `<button type="button" data-v="${k}" class="pk ${it.hand === k ? "on" : ""}">${t}</button>`).join("")}</div></div>
       </div>
       <div class="muted small" style="margin-top:4px">กดซ้ำเพื่อยกเลิกการเลือก (ไม่ระบุ)</div>
+
+      <div id="boxSec" class="card" style="background:#f5f6fa;margin-top:10px">
+        <b>📦 ข้อมูลกล่อง</b>
+        <div class="photo-pick" id="bpp" style="max-width:180px;margin-top:8px">${boxPhoto ? `<img src="${boxPhoto}">` : "ยังไม่มีรูปกล่อง"}</div>
+        <div class="row" style="margin-top:8px">
+          <label class="btn" style="margin:0">📷 ถ่ายรูปกล่อง<input type="file" accept="image/*" capture="environment" id="bcam" hidden></label>
+          <label class="btn" style="margin:0">🖼 เลือกรูป<input type="file" accept="image/*" id="bgal" hidden></label>
+        </div>
+        <label style="display:flex;align-items:center;gap:8px;color:var(--ink);font-size:15px;margin-top:12px">
+          <input type="checkbox" id="boxWith" style="width:22px;height:22px" ${it.boxWith === false ? "" : "checked"}> กล่องอยู่คู่กับตัวสินค้า</label>
+        <div id="boxLocBox">
+          <div class="row">
+            <div><label>ห้อง/โซน (กล่อง)</label><input id="boxRoom" list="dlr" value="${esc(it.boxRoom ?? "")}"></div>
+            <div><label>ตู้</label><input id="boxCabinet" list="dlcb" value="${esc(it.boxCabinet ?? "")}"></div>
+            <div><label>ชั้น</label><input id="boxShelf" list="dlsh" value="${esc(it.boxShelf ?? "")}"></div>
+          </div>
+        </div>
+      </div>
 
       <label>ชื่อสินค้า *</label><input id="name" value="${v("name")}" placeholder="เช่น ชื่อรุ่น / ชื่อตัวละคร">
       <div class="row">
@@ -426,7 +500,19 @@ async function renderForm(id) {
     set(get() === b.dataset.v ? null : b.dataset.v);
     document.querySelectorAll(sel + " button").forEach((x) => x.classList.toggle("on", x.dataset.v === get()));
   }));
-  pk("#segBox", () => box, (v) => (box = v)); pk("#segHand", () => hand, (v) => (hand = v));
+  const syncBox = () => {
+    $("#boxSec").classList.toggle("hidden", box !== "yes");
+    $("#boxLocBox").classList.toggle("hidden", $("#boxWith").checked);
+  };
+  pk("#segBox", () => box, (v) => { box = v; syncBox(); }); pk("#segHand", () => hand, (v) => (hand = v));
+  $("#boxWith").onchange = syncBox; syncBox();
+  const onBoxFile = async (e) => {
+    const file = e.target.files?.[0]; e.target.value = "";
+    if (!file) return;
+    try { const out = await cropper(file, 480); if (out) { newBoxPhoto = out; $("#bpp").innerHTML = `<img src="${out.full}">`; } }
+    catch { toast("เปิดรูปไม่ได้"); }
+  };
+  $("#bcam").onchange = onBoxFile; $("#bgal").onchange = onBoxFile;
   sync();
 
   const onFile = async (e) => {
@@ -443,6 +529,10 @@ async function renderForm(id) {
     const g = (k) => $("#" + k).value.trim();
     const data = {
       name: g("name"), status, box, hand,
+      boxWith: box === "yes" ? $("#boxWith").checked : null,
+      boxRoom: box === "yes" && !$("#boxWith").checked ? g("boxRoom") : "",
+      boxCabinet: box === "yes" && !$("#boxWith").checked ? g("boxCabinet") : "",
+      boxShelf: box === "yes" && !$("#boxWith").checked ? g("boxShelf") : "",
       category: g("category"), type: g("type"), brand: g("brand"), series: g("series"),
       year: num(g("year")), price: num(g("price")), value: num(g("value")),
       buyDate: status === "wish" ? "" : g("buyDate"), buyFrom: status === "wish" ? "" : g("buyFrom"),
@@ -453,7 +543,7 @@ async function renderForm(id) {
     if (!data.name) { toast("กรุณาใส่ชื่อสินค้า"); return; }
     const btn = $("#save"); btn.disabled = true; btn.textContent = "กำลังบันทึก…";
     try {
-      const newId = await saveItem(isNew ? null : id, data, it, newPhoto, prevStatus);
+      const newId = await saveItem(isNew ? null : id, data, it, newPhoto, prevStatus, newBoxPhoto);
       await addToLists(data);
       toast("บันทึกแล้ว");
       location.hash = "#/item/" + newId;
@@ -464,21 +554,24 @@ async function renderForm(id) {
   };
 }
 
-function summaryOf(d, code, seq, ch, pv) {
+function summaryOf(d, code, seq, ch, pv, bpv) {
   return {
     c: code, seq, ch, n: d.name, st: d.status,
-    bx: d.box || null, hd: d.hand || null, cat: d.category || null, typ: d.type || null, br: d.brand || null, ser: d.series || null,
+    bx: d.box || null, hd: d.hand || null,
+    bw: d.box === "yes" ? (d.boxWith === false ? 0 : 1) : null,
+    brm: d.boxRoom || null, bcb: d.boxCabinet || null, bsh: d.boxShelf || null, bpv: d.box === "yes" ? bpv || 0 : 0, cat: d.category || null, typ: d.type || null, br: d.brand || null, ser: d.series || null,
     yr: d.year ?? null, pr: d.price ?? null, val: d.value ?? null, sp: d.soldPrice ?? null,
     rm: d.room || null, cb: d.cabinet || null, sh: d.shelf || null, pv: pv || 0, u: Date.now(), dm: d.demo ? 1 : 0,
   };
 }
 
-async function saveItem(id, data, old, newPhoto, prevStatus) {
+async function saveItem(id, data, old, newPhoto, prevStatus, newBoxPhoto) {
   const by = S.user.email, now = Date.now();
   if (!id) {
     const ref = doc(collection(db, "items"));
     const newId = ref.id;
     const pv = newPhoto ? now : 0;
+    const bpv = newBoxPhoto && data.box === "yes" ? now : 0;
     await runTransaction(db, async (tx) => {
       const cRef = doc(db, "meta", "counter");
       const cs = await tx.get(cRef);
@@ -488,36 +581,53 @@ async function saveItem(id, data, old, newPhoto, prevStatus) {
       tx.set(cRef, { next: seq + 1 }, { merge: true });
       tx.set(ref, { ...data, code, seq, ch, createdAt: now, createdBy: by, updatedAt: now,
         history: [{ at: now, by, note: `เพิ่มรายการ (${STATUS[data.status]})` }] });
-      tx.set(doc(db, "index", "c" + ch), { items: { [newId]: summaryOf(data, code, seq, ch, pv) } }, { merge: true });
+      tx.set(doc(db, "index", "c" + ch), { items: { [newId]: summaryOf(data, code, seq, ch, pv, bpv) } }, { merge: true });
+      if (bpv) {
+        tx.set(doc(db, "photos", newId + "_b"), { d: newBoxPhoto.full, v: bpv });
+        tx.set(doc(db, "thumbs", newId + "_b"), { d: newBoxPhoto.thumb, v: bpv });
+      }
       if (newPhoto) {
         tx.set(doc(db, "photos", newId), { d: newPhoto.full, v: pv });
         tx.set(doc(db, "thumbs", newId), { d: newPhoto.thumb, v: pv });
       }
     });
     if (newPhoto) thumbCache.set(newId, { v: pv, d: newPhoto.thumb });
+    if (bpv) thumbCache.set(newId + "_b", { v: bpv, d: newBoxPhoto.thumb });
     return newId;
   }
   const s = S.items.get(id) || {};
   const pv = newPhoto ? now : (s.pv || 0);
+  const bpv = data.box !== "yes" ? 0 : newBoxPhoto ? now : (s.bpv || 0);
   const notes = [];
   if (prevStatus !== data.status) notes.push(`เปลี่ยนสถานะ: ${STATUS[prevStatus]} → ${STATUS[data.status]}`);
   else notes.push("แก้ไขข้อมูล");
   if (newPhoto) notes.push("เปลี่ยนรูป");
+  if (newBoxPhoto && data.box === "yes") notes.push("เปลี่ยนรูปกล่อง");
+  const ob = [old.boxRoom, old.boxCabinet, old.boxShelf].join("|"), nb = [data.boxRoom, data.boxCabinet, data.boxShelf].join("|");
+  if (data.box === "yes" && (ob !== nb || old.boxWith !== data.boxWith)) notes.push("ย้ายกล่อง: " + (data.boxWith === false ? [data.boxRoom, data.boxCabinet, data.boxShelf].filter(Boolean).join(" / ") || "ไม่ระบุ" : "อยู่คู่กับตัวสินค้า"));
   const b = writeBatch(db);
   b.set(doc(db, "items", id), { ...data, updatedAt: now, history: arrayUnion({ at: now, by, note: notes.join(" · ") }) }, { merge: true });
-  b.set(doc(db, "index", "c" + (old.ch ?? s.ch ?? 0)), { items: { [id]: summaryOf(data, old.code, old.seq, old.ch ?? s.ch ?? 0, pv) } }, { merge: true });
+  b.set(doc(db, "index", "c" + (old.ch ?? s.ch ?? 0)), { items: { [id]: summaryOf(data, old.code, old.seq, old.ch ?? s.ch ?? 0, pv, bpv) } }, { merge: true });
+  if (data.box === "yes" && newBoxPhoto) {
+    b.set(doc(db, "photos", id + "_b"), { d: newBoxPhoto.full, v: bpv });
+    b.set(doc(db, "thumbs", id + "_b"), { d: newBoxPhoto.thumb, v: bpv });
+  } else if (data.box !== "yes" && s.bpv) {
+    b.delete(doc(db, "photos", id + "_b")); b.delete(doc(db, "thumbs", id + "_b"));
+  }
   if (newPhoto) {
     b.set(doc(db, "photos", id), { d: newPhoto.full, v: pv });
     b.set(doc(db, "thumbs", id), { d: newPhoto.thumb, v: pv });
   }
   await b.commit();
+  if (newPhoto) thumbCache.set(id, { v: pv, d: newPhoto.thumb });
+  if (bpv && newBoxPhoto) thumbCache.set(id + "_b", { v: bpv, d: newBoxPhoto.thumb });
   return id;
 }
 
 async function addToLists(d) {
-  const map = { categories: d.category, types: d.type, brands: d.brand, series: d.series, rooms: d.room, cabinets: d.cabinet, shelves: d.shelf };
+  const map = { categories: [d.category], types: [d.type], brands: [d.brand], series: [d.series], rooms: [d.room, d.boxRoom], cabinets: [d.cabinet, d.boxCabinet], shelves: [d.shelf, d.boxShelf] };
   const upd = {};
-  for (const [k, val] of Object.entries(map)) if (val && !S.lists[k].includes(val)) upd[k] = arrayUnion(val);
+  for (const [k, vals] of Object.entries(map)) { const nv = [...new Set(vals.filter((v) => v && !S.lists[k].includes(v)))]; if (nv.length) upd[k] = arrayUnion(...nv); }
   if (Object.keys(upd).length) await setDoc(doc(db, "meta", "lists"), upd, { merge: true });
 }
 
@@ -537,7 +647,7 @@ function encode(canvas, q) {
   return u;
 }
 
-async function cropper(file) {
+async function cropper(file, outSize = 600) {
   const src = await loadImage(file);
   // downscale big photos for speed
   const maxSide = 1600, k = Math.min(1, maxSide / Math.max(src.width, src.height));
@@ -613,8 +723,8 @@ async function cropper(file) {
         x.drawImage(base, ox * f, oy * f, base.width * sc, base.height * sc);
         return encode(c, q);
       };
-      let full = out(600, 0.72);
-      if (full.length > 300000) full = out(600, 0.55);
+      let full = out(outSize, 0.72);
+      if (full.length > 300000) full = out(outSize, 0.55);
       const thumb = out(160, 0.6);
       close({ full, thumb });
     };
@@ -673,6 +783,20 @@ function renderSettings() {
 }
 
 // ---------- demo data ----------
+function drawBoxPic(color, bg, kind) {
+  const inner = drawToy(kind, color, "#ffffff");
+  const c = document.createElement("canvas"); c.width = c.height = 480; const x = c.getContext("2d");
+  x.fillStyle = bg; x.fillRect(0, 0, 480, 480);
+  x.fillStyle = color; x.beginPath(); x.roundRect(70, 50, 340, 390, 18); x.fill();
+  x.fillStyle = "rgba(255,255,255,.9)"; x.beginPath(); x.roundRect(110, 90, 260, 250, 14); x.fill();
+  const im = new Image(); im.src = inner.full;
+  return new Promise((res) => { im.onload = () => {
+    x.drawImage(im, 120, 100, 240, 230);
+    x.fillStyle = "#fff"; x.font = "bold 30px system-ui"; x.textAlign = "center"; x.fillText("TOY", 240, 395);
+    const t = document.createElement("canvas"); t.width = t.height = 160; t.getContext("2d").drawImage(c, 0, 0, 160, 160);
+    res({ full: encode(c, 0.72), thumb: encode(t, 0.6) });
+  }; });
+}
 function drawToy(kind, color, bg) {
   const c = document.createElement("canvas"); c.width = c.height = 600;
   const x = c.getContext("2d");
@@ -742,8 +866,9 @@ async function seedDemo() {
         room: loc?.[0] || "", cabinet: loc?.[1] || "", shelf: loc?.[2] || "",
         notes: "ข้อมูลตัวอย่าง", demo: true,
         box: i % 3 === 0 ? "no" : "yes", hand: status === "sold" || i % 4 === 0 ? "used" : "new",
+        boxWith: i % 3 === 0 ? null : i % 2 === 0, boxRoom: i % 3 && i % 2 ? "ห้องเก็บของ" : "", boxCabinet: i % 3 && i % 2 ? "ชั้นวางกล่อง" : "", boxShelf: i % 3 && i % 2 ? "ชั้น " + ((i % 4) + 1) : "",
       };
-      await saveItem(null, d, {}, drawToy(kind, col, bg), status);
+      await saveItem(null, d, {}, drawToy(kind, col, bg), status, d.box === "yes" ? await drawBoxPic(col, bg, kind) : null);
       await addToLists(d);
     }
     await setDoc(doc(db, "meta", "lists"), { seriesTotal: { "JDM Legends": 6, "HG Series": 4, "Tomica Classic": 5 } }, { merge: true });
@@ -759,6 +884,7 @@ async function unseedDemo() {
     const b = writeBatch(db);
     for (const s of demo) {
       b.delete(doc(db, "items", s.id)); b.delete(doc(db, "photos", s.id)); b.delete(doc(db, "thumbs", s.id));
+      b.delete(doc(db, "photos", s.id + "_b")); b.delete(doc(db, "thumbs", s.id + "_b"));
       b.update(doc(db, "index", "c" + (s.ch || 0)), { [`items.${s.id}`]: deleteField() });
     }
     await b.commit(); toast("ลบข้อมูลตัวอย่างแล้ว");
@@ -767,10 +893,10 @@ async function unseedDemo() {
 
 function exportCsv() {
   const cols = [["c", "รหัส"], ["n", "ชื่อ"], ["st", "สถานะ"], ["cat", "หมวดหมู่"], ["typ", "ประเภท"], ["br", "ยี่ห้อ"], ["ser", "ซีรีส์"],
-    ["yr", "ปีที่ออก"], ["bx", "กล่อง"], ["hd", "มือ"], ["pr", "ราคาซื้อ/ตั้งใจ"], ["val", "มูลค่าประเมิน"], ["sp", "ราคาขาย"], ["rm", "ห้อง"], ["cb", "ตู้"], ["sh", "ชั้น"]];
+    ["yr", "ปีที่ออก"], ["bx", "กล่อง"], ["bloc", "ที่เก็บกล่อง"], ["hd", "มือ"], ["pr", "ราคาซื้อ/ตั้งใจ"], ["val", "มูลค่าประเมิน"], ["sp", "ราคาขาย"], ["rm", "ห้อง"], ["cb", "ตู้"], ["sh", "ชั้น"]];
   const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
   const rows = [...S.items.values()].sort((a, b) => a.seq - b.seq)
-    .map((s) => cols.map(([k]) => q(k === "st" ? STATUS[s.st] : k === "bx" ? BOX[s.bx] : k === "hd" ? HAND[s.hd] : s[k])).join(","));
+    .map((s) => cols.map(([k]) => q(k === "st" ? STATUS[s.st] : k === "bx" ? BOX[s.bx] : k === "bloc" ? (s.bx === "yes" ? boxLoc(s) : "") : k === "hd" ? HAND[s.hd] : s[k])).join(","));
   const csv = "﻿" + cols.map(([, t]) => q(t)).join(",") + "\n" + rows.join("\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
@@ -781,7 +907,7 @@ function exportCsv() {
 
 // =================== phase 2: QR / scan / labels ===================
 const baseUrl = () => location.origin + location.pathname.replace(/index\.html$/, "");
-const itemUrl = (code) => `${baseUrl()}#/c/${code}`;
+const itemUrl = (code) => (/-B$/.test(code) ? `${baseUrl()}#/b/${code.slice(0, -2)}` : `${baseUrl()}#/c/${code}`);
 const locUrl = (code) => `${baseUrl()}#/l/${code}`;
 async function ensureLocCodes(keys) {
   const have = S.lists.locCodes || {}, add = {}; let n = S.lists.locNext || 1;
@@ -822,9 +948,9 @@ function loadJsQR() {
 }
 function handleScan(text) {
   text = (text || "").trim();
-  const m = text.match(/#\/(c|l|loc)\/.+$/);
+  const m = text.match(/#\/(c|b|l|loc)\/.+$/);
   if (m) { navigator.vibrate?.(60); location.hash = m[0]; return true; }
-  if (/^[A-Z0-9]{1,6}-\d{1,6}$/i.test(text)) { navigator.vibrate?.(60); location.hash = "#/c/" + text.toUpperCase(); return true; }
+  if (/^[A-Z0-9]{1,6}-\d{1,6}(-B)?$/i.test(text)) { navigator.vibrate?.(60); location.hash = "#/c/" + text.toUpperCase(); return true; }
   toast("QR นี้ไม่ใช่ของ ToyDex");
   return false;
 }
@@ -935,6 +1061,12 @@ function locCombos() {
     add(s.rm || "", s.cb || "", s.sh || "");
     if (s.sh) add(s.rm || "", s.cb || "", "");
   }
+  for (const s of S.items.values()) {
+    if (!(s.bx === "yes" && s.bw === 0 && (s.brm || s.bcb || s.bsh))) continue;
+    const add = (r, c, sh) => { const k = [r, c, sh].join("|"); if (!set.has(k)) set.set(k, { r, c, sh, n: 0 }); set.get(k).n++; };
+    add(s.brm || "", s.bcb || "", s.bsh || "");
+    if (s.bsh) add(s.brm || "", s.bcb || "", "");
+  }
   return [...set.values()].sort((a, b) => [a.r, a.c, a.sh].join("|").localeCompare([b.r, b.c, b.sh].join("|"), "th"));
 }
 
@@ -942,13 +1074,16 @@ function renderLabels() {
   const qs = new URLSearchParams(location.hash.split("?")[1] || "");
   const L = S._lab || (S._lab = { mode: "items", filter: "unprinted", sel: new Set(), q: "", loc: "" });
   if (qs.get("ids")) { L.mode = "items"; L.filter = "all"; L.sel = new Set(qs.get("ids").split(",")); history.replaceState(null, "", "#/labels"); }
+  if (qs.get("box")) { L.mode = "box"; L.filter = "all"; L.sel = new Set(qs.get("box").split(",")); history.replaceState(null, "", "#/labels"); }
+  const isBoxMode = () => L.mode === "box";
+  const pf = () => (isBoxMode() ? "lpb" : "lp");
   let size = lsGet("toydex.size", [40, 30]);
   const isCustom = !SIZES.some(([w, h]) => w === size[0] && h === size[1]);
 
   const itemsList = () => {
-    let arr = [...S.items.values()].filter((s) => s.st !== "sold");
-    if (L.filter === "unprinted") arr = arr.filter((s) => !s.lp);
-    if (L.loc) arr = arr.filter((s) => [s.rm || "", s.cb || "", s.sh || ""].join("|").startsWith(L.loc));
+    let arr = [...S.items.values()].filter((s) => s.st !== "sold" && (!isBoxMode() || s.bx === "yes"));
+    if (L.filter === "unprinted") arr = arr.filter((s) => !s[pf()]);
+    if (L.loc) arr = arr.filter((s) => (isBoxMode() && s.bw === 0 ? [s.brm || "", s.bcb || "", s.bsh || ""] : [s.rm || "", s.cb || "", s.sh || ""]).join("|").startsWith(L.loc));
     const q = L.q.trim().toLowerCase();
     if (q) arr = arr.filter((s) => [s.c, s.n, s.br, s.ser].join(" ").toLowerCase().includes(q));
     return arr.sort((a, b) => (a.seq || 0) - (b.seq || 0));
@@ -956,17 +1091,20 @@ function renderLabels() {
   const labelsFor = () => {
     if (L.mode === "items") return [...L.sel].map((id) => S.items.get(id)).filter(Boolean).map((s) => ({
       key: s.id, url: itemUrl(s.c), title: s.c, sub: s.n, foot: [s.rm, s.cb, s.sh].filter(Boolean).join(" / ") }));
+    if (L.mode === "box") return [...L.sel].map((id) => S.items.get(id)).filter(Boolean).map((s) => ({
+      key: s.id, url: itemUrl(s.c + "-B"), title: s.c + "-B", sub: "กล่อง " + s.n, foot: s.bw === 0 ? [s.brm, s.bcb, s.bsh].filter(Boolean).join(" / ") : "" }));
     return [...L.sel].map((k) => { const [r, c, sh] = k.split("|"); return {
       key: k, url: locUrl(S.lists.locCodes[k]), title: [c, sh].filter(Boolean).join(" ") || r || "-", sub: (c || sh) ? r : "", foot: "สแกนดูของในที่นี้" }; });
   };
 
   const draw = () => {
-    const list = L.mode === "items" ? itemsList() : locCombos();
+    const list = L.mode !== "loc" ? itemsList() : locCombos();
     view().innerHTML = `
       <div class="card">
         <h2>พิมพ์ฉลาก</h2>
         <div class="seg" style="margin-bottom:10px">
           <button class="${L.mode === "items" ? "on owned" : ""}" data-mode="items">ของเล่น</button>
+          <button class="${L.mode === "box" ? "on owned" : ""}" data-mode="box">กล่อง</button>
           <button class="${L.mode === "loc" ? "on owned" : ""}" data-mode="loc">ตู้ / ชั้น</button>
         </div>
         <label>ขนาดฉลาก (กว้าง × สูง มม.)</label>
@@ -980,7 +1118,7 @@ function renderLabels() {
         </div>
       </div>
       <div class="card">
-        ${L.mode === "items" ? `
+        ${L.mode !== "loc" ? `
           <input id="lq" type="search" placeholder="🔍 ค้นหา" value="${esc(L.q)}">
           <div class="chips">
             <button class="chip ${L.filter === "unprinted" ? "on" : ""}" data-flt="unprinted">ยังไม่พิมพ์</button>
@@ -990,8 +1128,8 @@ function renderLabels() {
         <div class="row" style="margin:10px 0 4px"><span class="small muted">${list.length} รายการ · เลือก ${L.sel.size}</span>
           <button class="btn" style="flex:none;padding:6px 10px" id="selAll">เลือกทั้งหมด</button>
           <button class="btn" style="flex:none;padding:6px 10px" id="selNone">ล้าง</button></div>
-        <div id="picks">${L.mode === "items"
-          ? list.map((s) => `<label class="pick"><input type="checkbox" data-k="${s.id}" ${L.sel.has(s.id) ? "checked" : ""}><span class="t"><div><b>${esc(s.c)}</b> ${esc(s.n)}</div><div class="muted small">${esc([s.rm, s.cb, s.sh].filter(Boolean).join(" / ") || STATUS[s.st])}</div></span>${s.lp ? `<span class="ok">✅ พิมพ์แล้ว</span>` : ""}</label>`).join("") || `<div class="muted small" style="padding:8px">ไม่มีรายการ</div>`
+        <div id="picks">${L.mode !== "loc"
+          ? list.map((s) => `<label class="pick"><input type="checkbox" data-k="${s.id}" ${L.sel.has(s.id) ? "checked" : ""}><span class="t"><div><b>${esc(s.c)}${isBoxMode() ? "-B" : ""}</b> ${esc(s.n)}</div><div class="muted small">${isBoxMode() ? "📦 " + esc(boxLoc(s)) : esc([s.rm, s.cb, s.sh].filter(Boolean).join(" / ") || STATUS[s.st])}</div></span>${s[pf()] ? `<span class="ok">✅ พิมพ์แล้ว</span>` : ""}</label>`).join("") || `<div class="muted small" style="padding:8px">ไม่มีรายการ</div>`
           : list.map((l) => { const k = [l.r, l.c, l.sh].join("|"); return `<label class="pick"><input type="checkbox" data-k="${esc(k)}" ${L.sel.has(k) ? "checked" : ""}><span class="t"><div>📍 ${esc([l.r, l.c, l.sh].filter(Boolean).join(" / "))}</div><div class="muted small">${l.n} ชิ้น</div></span></label>`; }).join("") || `<div class="muted small" style="padding:8px">ยังไม่มีของที่ระบุที่เก็บ</div>`}
         </div>
       </div>
@@ -1005,7 +1143,7 @@ function renderLabels() {
         </div>
         <div class="row wrap" style="margin-top:8px">
           <button class="btn" id="a4">🖨️ พิมพ์แผ่น A4</button>
-          ${L.mode === "items" ? `<button class="btn" id="mark">✅ บันทึกว่าพิมพ์แล้ว</button>` : ""}
+          ${L.mode !== "loc" ? `<button class="btn" id="mark">✅ บันทึกว่าพิมพ์แล้ว</button>` : ""}
         </div>
       </div>`;
 
@@ -1023,7 +1161,7 @@ function renderLabels() {
     view().querySelectorAll("[data-flt]").forEach((b) => (b.onclick = () => { L.filter = b.dataset.flt; draw(); }));
     $("#lloc") && ($("#lloc").onchange = (e) => { L.loc = e.target.value; draw(); });
     view().querySelectorAll("#picks input").forEach((cb) => (cb.onchange = () => { cb.checked ? L.sel.add(cb.dataset.k) : L.sel.delete(cb.dataset.k); draw(); }));
-    $("#selAll").onclick = () => { list.forEach((s) => L.sel.add(L.mode === "items" ? s.id : [s.r, s.c, s.sh].join("|"))); draw(); };
+    $("#selAll").onclick = () => { list.forEach((s) => L.sel.add(L.mode !== "loc" ? s.id : [s.r, s.c, s.sh].join("|"))); draw(); };
     $("#selNone").onclick = () => { L.sel.clear(); draw(); };
     if (!L.sel.size) return;
     if (L.mode === "loc" && [...L.sel].some((k) => !(S.lists.locCodes || {})[k])) {
@@ -1058,8 +1196,8 @@ function renderLabels() {
           const b = writeBatch(db);
           for (const id of ids.slice(i, i + 200)) {
             const s = S.items.get(id);
-            b.update(doc(db, "index", "c" + (s.ch || 0)), { [`items.${id}.lp`]: now });
-            b.set(doc(db, "items", id), { labelPrintedAt: now }, { merge: true });
+            b.update(doc(db, "index", "c" + (s.ch || 0)), { [`items.${id}.${pf()}`]: now });
+            b.set(doc(db, "items", id), { [isBoxMode() ? "boxLabelPrintedAt" : "labelPrintedAt"]: now }, { merge: true });
           }
           await b.commit();
         }
