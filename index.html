@@ -8,7 +8,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="styles.css?v=1">
+<link rel="stylesheet" href="styles.css?v=2">
 </head>
 <body>
 <header class="topbar">
@@ -20,13 +20,17 @@
 
 <nav class="bottomnav hidden" id="nav">
   <a href="#/" data-tab="list"><span>📦</span>รายการ</a>
+  <a href="#/scan" data-tab="scan"><span>📷</span>สแกน</a>
   <a href="#/new" data-tab="new" class="add"><span>＋</span>เพิ่ม</a>
+  <a href="#/labels" data-tab="labels"><span>🏷️</span>ฉลาก</a>
   <a href="#/settings" data-tab="settings"><span>⚙️</span>ตั้งค่า</a>
 </nav>
 
 <div id="toast" class="toast hidden"></div>
 <div id="modal" class="modal hidden"></div>
+<div id="printArea"></div>
+<script src="lib/qrcode.js"></script>
 
-<script type="module" src="app.js?v=2"></script>
+<script type="module" src="app.js?v=3"></script>
 </body>
 </html>

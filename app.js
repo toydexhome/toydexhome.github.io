@@ -88,6 +88,7 @@ function startSync() {
     for (const k of Object.keys(LIST_KEYS)) S.lists[k] = Array.isArray(d[k]) ? d[k].slice().sort((a, b) => a.localeCompare(b, "th")) : [];
     S.lists.seriesTotal = d.seriesTotal || {};
     S.lists.prefix = d.prefix || "OT";
+    S.lists.locCodes = d.locCodes || {}; S.lists.locNext = d.locNext || 1;
     if (S.ready && onListOrSettings()) route();
   }, (e) => toast("โหลดรายการตั้งค่าไม่ได้: " + e.code)));
 
@@ -112,6 +113,18 @@ function route() {
   document.querySelectorAll(".bottomnav a").forEach((a) => a.classList.remove("on"));
   const on = (t) => document.querySelector(`.bottomnav a[data-tab=${t}]`)?.classList.add("on");
   window.scrollTo(0, 0);
+  stopScan();
+  if (p1 === "c" && p2) { const code = decodeURIComponent(p2).toUpperCase(); const it = [...S.items.values()].find((x) => (x.c || "").toUpperCase() === code);
+    if (it) location.replace("#/item/" + it.id); else view().innerHTML = `<div class="center">ไม่พบรหัส ${esc(code)}<br><a href="#/">กลับหน้ารายการ</a></div>`; return; }
+  if (p1 === "l" && p2) { const code = decodeURIComponent(p2).toUpperCase(); const key = Object.keys(S.lists.locCodes || {}).find((k) => S.lists.locCodes[k] === code);
+    if (!key) { view().innerHTML = `<div class="center">ไม่พบที่เก็บรหัส ${esc(code)}<br><a href="#/">กลับหน้ารายการ</a></div>`; return; }
+    const [r, c, sh] = key.split("|"); Object.assign(S.f, { q: "", status: "all", cat: "", typ: "", br: "", ser: "", rm: r, cb: c, sh });
+    S._showF = true; location.replace("#/"); return; }
+  if (p1 === "loc") { const parts = h.split("/").slice(2).map((x) => { const d = decodeURIComponent(x || ""); return d === "-" ? "" : d; });
+    Object.assign(S.f, { q: "", status: "all", cat: "", typ: "", br: "", ser: "", rm: parts[0] || "", cb: parts[1] || "", sh: parts[2] || "" });
+    S._showF = true; location.replace("#/"); return; }
+  if (p1 === "scan") { on("scan"); renderScan(); return; }
+  if (p1 && p1.startsWith("labels")) { on("labels"); renderLabels(); return; }
   if (p1 === "new") { on("new"); renderForm(null); }
   else if (p1 === "item" && p2) { on("list"); renderDetail(p2); }
   else if (p1 === "edit" && p2) { on("list"); renderForm(p2); }
@@ -171,11 +184,13 @@ function renderList(keepScroll) {
         </select>
       </div>
     </div>
+    ${f.rm || f.cb || f.sh ? `<div class="banner"><span>📍 ${esc([f.rm, f.cb, f.sh].filter(Boolean).join(" / "))}</span><button class="btn" style="flex:none;padding:6px 10px" id="clrLoc">ล้าง</button></div>` : ""}
     <div id="seriesBox"></div>
     <div class="stats" id="stats"></div>
     <div class="grid" id="grid"></div>`;
   $("#q").oninput = (e) => { f.q = e.target.value; drawGrid(); };
   view().querySelectorAll("[data-st]").forEach((b) => (b.onclick = () => { f.status = b.dataset.st; renderList(); }));
+  $("#clrLoc") && ($("#clrLoc").onclick = () => { f.rm = f.cb = f.sh = ""; renderList(); });
   $("#more").onclick = () => { S._showF = !S._showF; $("#filters").classList.toggle("hidden"); };
   view().querySelectorAll("select[data-f]").forEach((s) => (s.onchange = () => { f[s.dataset.f] = s.value; drawGrid(); }));
   drawGrid();
@@ -273,6 +288,12 @@ async function renderDetail(id) {
         ${it.status === "wish" ? `<button class="btn" id="toOwned">✅ ซื้อแล้ว</button>` : ""}
         ${it.status === "owned" ? `<button class="btn" id="toSold">💰 ขายแล้ว</button>` : ""}
       </div>
+    </div>
+    <div class="card qrbox">
+      <img src="${qrDataUrl(itemUrl(it.code), 4)}" alt="QR">
+      <div><b>${esc(it.code)}</b><div class="muted small">สแกน QR นี้เพื่อเปิดหน้านี้</div>
+        <div class="small">${S.items.get(id)?.lp ? "✅ พิมพ์ฉลากแล้ว" : "ยังไม่ได้พิมพ์ฉลาก"}</div>
+        <a class="btn" style="margin-top:8px" href="#/labels?ids=${id}">🏷️ พิมพ์ฉลาก</a></div>
     </div>
     <div class="card">
       <h3 style="margin-top:0">ประวัติ</h3>
@@ -735,4 +756,296 @@ function exportCsv() {
   a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
   a.download = `toydex-${new Date().toISOString().slice(0, 10)}.csv`;
   a.click();
+}
+
+
+// =================== phase 2: QR / scan / labels ===================
+const baseUrl = () => location.origin + location.pathname.replace(/index\.html$/, "");
+const itemUrl = (code) => `${baseUrl()}#/c/${code}`;
+const locUrl = (code) => `${baseUrl()}#/l/${code}`;
+async function ensureLocCodes(keys) {
+  const have = S.lists.locCodes || {}, add = {}; let n = S.lists.locNext || 1;
+  for (const k of keys) if (!have[k]) add[k] = "L" + String(n++).padStart(3, "0");
+  if (Object.keys(add).length) {
+    await setDoc(doc(db, "meta", "lists"), { locCodes: add, locNext: n }, { merge: true });
+    S.lists.locCodes = { ...have, ...add }; S.lists.locNext = n;
+  }
+}
+
+function qrMatrix(text) {
+  const q = window.qrcode(0, "M"); q.addData(text); q.make();
+  return q;
+}
+function qrDataUrl(text, cell = 4) {
+  const q = qrMatrix(text), n = q.getModuleCount(), m = 2, size = (n + m * 2) * cell;
+  const c = document.createElement("canvas"); c.width = c.height = size;
+  const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, size, size); x.fillStyle = "#000";
+  for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (q.isDark(r, k)) x.fillRect((k + m) * cell, (r + m) * cell, cell, cell);
+  return c.toDataURL("image/png");
+}
+function drawQR(x, text, X, Y, side) {
+  const q = qrMatrix(text), n = q.getModuleCount(), quiet = 2, cell = Math.max(1, Math.floor(side / (n + quiet * 2)));
+  const used = cell * (n + quiet * 2), off = Math.floor((side - used) / 2);
+  x.fillStyle = "#fff"; x.fillRect(X, Y, side, side); x.fillStyle = "#000";
+  for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (q.isDark(r, k)) x.fillRect(X + off + (k + quiet) * cell, Y + off + (r + quiet) * cell, cell, cell);
+}
+
+// ---------- scanner ----------
+let scanStream = null, scanTimer = null;
+function stopScan() {
+  if (scanTimer) { cancelAnimationFrame(scanTimer); scanTimer = null; }
+  if (scanStream) { scanStream.getTracks().forEach((t) => t.stop()); scanStream = null; }
+}
+function loadJsQR() {
+  if (window.jsQR) return Promise.resolve();
+  return new Promise((res, rej) => { const s = document.createElement("script"); s.src = "lib/jsQR.js"; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
+}
+function handleScan(text) {
+  text = (text || "").trim();
+  const m = text.match(/#\/(c|l|loc)\/.+$/);
+  if (m) { navigator.vibrate?.(60); location.hash = m[0]; return true; }
+  if (/^[A-Z0-9]{1,6}-\d{1,6}$/i.test(text)) { navigator.vibrate?.(60); location.hash = "#/c/" + text.toUpperCase(); return true; }
+  toast("QR นี้ไม่ใช่ของ ToyDex");
+  return false;
+}
+async function renderScan() {
+  view().innerHTML = `
+    <div class="card">
+      <h2>สแกน QR</h2>
+      <div class="scanwrap"><video id="vid" playsinline muted></video><div class="aim"></div></div>
+      <p class="muted small" id="scanMsg">เล็งกล้องไปที่ฉลาก QR</p>
+      <div class="row"><input id="codeIn" placeholder="หรือพิมพ์รหัส เช่น OT-0001" autocapitalize="characters"><button class="btn pri" style="flex:none" id="goCode">ไป</button></div>
+    </div>`;
+  $("#goCode").onclick = () => { const v = $("#codeIn").value.trim(); if (v) location.hash = "#/c/" + v.toUpperCase(); };
+  $("#codeIn").onkeydown = (e) => e.key === "Enter" && $("#goCode").click();
+  try {
+    scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 1280 } }, audio: false });
+  } catch (e) { $("#scanMsg").textContent = "เปิดกล้องไม่ได้ กรุณาอนุญาตให้ใช้กล้อง หรือพิมพ์รหัสด้านล่าง"; return; }
+  if (!location.hash.startsWith("#/scan")) { stopScan(); return; }
+  const v = $("#vid"); v.srcObject = scanStream; await v.play().catch(() => { });
+  let detector = null;
+  try { if ("BarcodeDetector" in window && (await BarcodeDetector.getSupportedFormats()).includes("qr_code")) detector = new BarcodeDetector({ formats: ["qr_code"] }); } catch { }
+  if (!detector) { try { await loadJsQR(); } catch { $("#scanMsg").textContent = "โหลดตัวอ่าน QR ไม่ได้"; return; } }
+  const cv = document.createElement("canvas"), cx = cv.getContext("2d", { willReadFrequently: true });
+  let busy = false, last = 0;
+  const tick = async (t) => {
+    if (!scanStream) return;
+    scanTimer = requestAnimationFrame(tick);
+    if (busy || t - last < 180 || v.readyState < 2) return;
+    busy = true; last = t;
+    try {
+      let text = null;
+      if (detector) { const r = await detector.detect(v); text = r[0]?.rawValue; }
+      else {
+        const s = Math.min(v.videoWidth, v.videoHeight), d = Math.min(640, s);
+        cv.width = cv.height = d; cx.drawImage(v, (v.videoWidth - s) / 2, (v.videoHeight - s) / 2, s, s, 0, 0, d, d);
+        const img = cx.getImageData(0, 0, d, d); text = window.jsQR(img.data, d, d, { inversionAttempts: "dontInvert" })?.data;
+      }
+      if (text) { if (handleScan(text)) { stopScan(); return; } }
+    } catch { }
+    busy = false;
+  };
+  scanTimer = requestAnimationFrame(tick);
+}
+
+// ---------- labels ----------
+const SIZES = [[30, 20], [40, 30], [50, 30], [50, 25], [40, 40], [25, 15]];
+const PXMM = 8; // 203 dpi
+const lsGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { } };
+
+function fitText(x, text, maxW, size, weight, minSize) {
+  let s = size;
+  do { x.font = `${weight} ${s}px system-ui, "Noto Sans Thai", sans-serif`; if (x.measureText(text).width <= maxW) return s; s -= 1; } while (s >= minSize);
+  return s;
+}
+const segm = typeof Intl !== "undefined" && Intl.Segmenter ? new Intl.Segmenter("th", { granularity: "word" }) : null;
+function wrapLines(x, text, maxW, maxLines) {
+  const out = []; let line = "";
+  const parts = segm ? [...segm.segment(text)].map((p) => p.segment) : [...text];
+  for (const ch of parts.flatMap((p) => (x.measureText(p).width > maxW ? [...p] : [p]))) {
+    if (x.measureText(line + ch).width > maxW && line) { out.push(line); line = ch; if (out.length === maxLines) break; }
+    else line += ch;
+  }
+  if (out.length < maxLines && line) out.push(line);
+  if (out.length === maxLines && out.join("").length < text.length) { let l = out[maxLines - 1]; while (l && x.measureText(l + "…").width > maxW) l = l.slice(0, -1); out[maxLines - 1] = l + "…"; }
+  return out;
+}
+
+function renderLabel(lab, wmm, hmm) {
+  const W = wmm * PXMM, H = hmm * PXMM, pad = Math.round(1.5 * PXMM);
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, W, H);
+  const square = Math.abs(wmm - hmm) < 6;
+  if (square) {
+    // QR on top, text below
+    const textH = Math.round(H * 0.24), side = Math.min(W - pad * 2, H - pad * 2 - textH);
+    drawQR(x, lab.url, Math.round((W - side) / 2), pad, side);
+    x.fillStyle = "#000"; x.textAlign = "center"; x.textBaseline = "middle";
+    fitText(x, lab.title, W - pad * 2, Math.round(textH * 0.7), 800, 8);
+    x.fillText(lab.title, W / 2, H - pad - textH / 2);
+  } else {
+    const side = wmm / hmm >= 1.6 ? H - pad * 2 : Math.min(H - pad * 2, Math.round(W * 0.5));
+    drawQR(x, lab.url, pad, Math.round((H - side) / 2), side);
+    const tx = pad * 2 + side, tw = W - tx - pad;
+    x.fillStyle = "#000"; x.textBaseline = "top"; x.textAlign = "left";
+    if (tw > 4 * PXMM) {
+      let y = pad;
+      const s1 = fitText(x, lab.title, tw, Math.round(H * 0.24), 800, 10);
+      x.fillText(lab.title, tx, y); y += s1 * 1.2;
+      if (lab.sub) {
+        const s2 = Math.max(10, Math.round(H * 0.13)); x.font = `600 ${s2}px system-ui, "Noto Sans Thai", sans-serif`;
+        const lines = wrapLines(x, lab.sub, tw, Math.max(1, Math.floor((H - pad - y - (lab.foot ? s2 * 1.3 : 0)) / (s2 * 1.25))));
+        lines.forEach((l) => { x.fillText(l, tx, y); y += s2 * 1.25; });
+      }
+      if (lab.foot) {
+        const s3 = Math.max(9, Math.round(H * 0.11)); x.font = `500 ${s3}px system-ui, "Noto Sans Thai", sans-serif`;
+        x.textBaseline = "bottom"; const l = wrapLines(x, lab.foot, tw, 1)[0] || ""; x.fillText(l, tx, H - pad);
+      }
+    }
+  }
+  return c;
+}
+
+function locCombos() {
+  const set = new Map();
+  for (const s of S.items.values()) {
+    if (!s.rm && !s.cb && !s.sh) continue;
+    const add = (r, c, sh) => { const k = [r, c, sh].join("|"); if (!set.has(k)) set.set(k, { r, c, sh, n: 0 }); set.get(k).n++; };
+    add(s.rm || "", s.cb || "", s.sh || "");
+    if (s.sh) add(s.rm || "", s.cb || "", "");
+  }
+  return [...set.values()].sort((a, b) => [a.r, a.c, a.sh].join("|").localeCompare([b.r, b.c, b.sh].join("|"), "th"));
+}
+
+function renderLabels() {
+  const qs = new URLSearchParams(location.hash.split("?")[1] || "");
+  const L = S._lab || (S._lab = { mode: "items", filter: "unprinted", sel: new Set(), q: "", loc: "" });
+  if (qs.get("ids")) { L.mode = "items"; L.filter = "all"; L.sel = new Set(qs.get("ids").split(",")); history.replaceState(null, "", "#/labels"); }
+  let size = lsGet("toydex.size", [40, 30]);
+  const isCustom = !SIZES.some(([w, h]) => w === size[0] && h === size[1]);
+
+  const itemsList = () => {
+    let arr = [...S.items.values()].filter((s) => s.st !== "sold");
+    if (L.filter === "unprinted") arr = arr.filter((s) => !s.lp);
+    if (L.loc) arr = arr.filter((s) => [s.rm || "", s.cb || "", s.sh || ""].join("|").startsWith(L.loc));
+    const q = L.q.trim().toLowerCase();
+    if (q) arr = arr.filter((s) => [s.c, s.n, s.br, s.ser].join(" ").toLowerCase().includes(q));
+    return arr.sort((a, b) => (a.seq || 0) - (b.seq || 0));
+  };
+  const labelsFor = () => {
+    if (L.mode === "items") return [...L.sel].map((id) => S.items.get(id)).filter(Boolean).map((s) => ({
+      key: s.id, url: itemUrl(s.c), title: s.c, sub: s.n, foot: [s.rm, s.cb, s.sh].filter(Boolean).join(" / ") }));
+    return [...L.sel].map((k) => { const [r, c, sh] = k.split("|"); return {
+      key: k, url: locUrl(S.lists.locCodes[k]), title: [c, sh].filter(Boolean).join(" ") || r || "-", sub: (c || sh) ? r : "", foot: "สแกนดูของในที่นี้" }; });
+  };
+
+  const draw = () => {
+    const list = L.mode === "items" ? itemsList() : locCombos();
+    view().innerHTML = `
+      <div class="card">
+        <h2>พิมพ์ฉลาก</h2>
+        <div class="seg" style="margin-bottom:10px">
+          <button class="${L.mode === "items" ? "on owned" : ""}" data-mode="items">ของเล่น</button>
+          <button class="${L.mode === "loc" ? "on owned" : ""}" data-mode="loc">ตู้ / ชั้น</button>
+        </div>
+        <label>ขนาดฉลาก (กว้าง × สูง มม.)</label>
+        <div class="row">
+          <select id="size">${SIZES.map(([w, h]) => `<option value="${w}x${h}" ${w === size[0] && h === size[1] ? "selected" : ""}>${w} × ${h} มม.</option>`).join("")}
+            <option value="custom" ${isCustom ? "selected" : ""}>กำหนดเอง…</option></select>
+        </div>
+        <div class="row ${isCustom ? "" : "hidden"}" id="customBox" style="margin-top:6px">
+          <input type="number" id="cw" value="${size[0]}" placeholder="กว้าง"><input type="number" id="ch" value="${size[1]}" placeholder="สูง">
+          <button class="btn" style="flex:none" id="setCustom">ใช้</button>
+        </div>
+      </div>
+      <div class="card">
+        ${L.mode === "items" ? `
+          <input id="lq" type="search" placeholder="🔍 ค้นหา" value="${esc(L.q)}">
+          <div class="chips">
+            <button class="chip ${L.filter === "unprinted" ? "on" : ""}" data-flt="unprinted">ยังไม่พิมพ์</button>
+            <button class="chip ${L.filter === "all" ? "on" : ""}" data-flt="all">ทั้งหมด</button>
+          </div>
+          <select id="lloc"><option value="">ทุกที่เก็บ</option>${locCombos().map((l) => { const k = [l.r, l.c, l.sh].join("|"); return `<option value="${esc(k)}" ${L.loc === k ? "selected" : ""}>📍 ${esc([l.r, l.c, l.sh].filter(Boolean).join(" / "))}</option>`; }).join("")}</select>` : `<div class="muted small">ฉลากติดหน้าตู้หรือชั้น สแกนแล้วเห็นของทั้งหมดในที่นั้น</div>`}
+        <div class="row" style="margin:10px 0 4px"><span class="small muted">${list.length} รายการ · เลือก ${L.sel.size}</span>
+          <button class="btn" style="flex:none;padding:6px 10px" id="selAll">เลือกทั้งหมด</button>
+          <button class="btn" style="flex:none;padding:6px 10px" id="selNone">ล้าง</button></div>
+        <div id="picks">${L.mode === "items"
+          ? list.map((s) => `<label class="pick"><input type="checkbox" data-k="${s.id}" ${L.sel.has(s.id) ? "checked" : ""}><span class="t"><div><b>${esc(s.c)}</b> ${esc(s.n)}</div><div class="muted small">${esc([s.rm, s.cb, s.sh].filter(Boolean).join(" / ") || STATUS[s.st])}</div></span>${s.lp ? `<span class="ok">✅ พิมพ์แล้ว</span>` : ""}</label>`).join("") || `<div class="muted small" style="padding:8px">ไม่มีรายการ</div>`
+          : list.map((l) => { const k = [l.r, l.c, l.sh].join("|"); return `<label class="pick"><input type="checkbox" data-k="${esc(k)}" ${L.sel.has(k) ? "checked" : ""}><span class="t"><div>📍 ${esc([l.r, l.c, l.sh].filter(Boolean).join(" / "))}</div><div class="muted small">${l.n} ชิ้น</div></span></label>`; }).join("") || `<div class="muted small" style="padding:8px">ยังไม่มีของที่ระบุที่เก็บ</div>`}
+        </div>
+      </div>
+      <div class="card ${L.sel.size ? "" : "hidden"}">
+        <h3 style="margin-top:0">ตัวอย่างฉลาก (${L.sel.size})</h3>
+        <div class="labelprev" id="prev"></div>
+        <p class="muted small">ในแอปเครื่องพิมพ์ให้เลือกพิมพ์จาก "รูปภาพ" และตั้งขนาดฉลากให้ตรง ${size[0]}×${size[1]} มม. · กดค้างที่รูปเพื่อบันทึกทีละรูปได้</p>
+        <div class="row wrap">
+          <button class="btn pri" id="share">📤 ส่งไปแอปเครื่องพิมพ์</button>
+          <button class="btn" id="dl">⬇️ ดาวน์โหลดรูป</button>
+        </div>
+        <div class="row wrap" style="margin-top:8px">
+          <button class="btn" id="a4">🖨️ พิมพ์แผ่น A4</button>
+          ${L.mode === "items" ? `<button class="btn" id="mark">✅ บันทึกว่าพิมพ์แล้ว</button>` : ""}
+        </div>
+      </div>`;
+
+    view().querySelectorAll("[data-mode]").forEach((b) => (b.onclick = () => { if (L.mode !== b.dataset.mode) { L.mode = b.dataset.mode; L.sel = new Set(); draw(); } }));
+    $("#size").onchange = (e) => {
+      if (e.target.value === "custom") { $("#customBox").classList.remove("hidden"); return; }
+      size = e.target.value.split("x").map(Number); lsSet("toydex.size", size); draw();
+    };
+    $("#setCustom") && ($("#setCustom").onclick = () => {
+      const w = num($("#cw").value), h = num($("#ch").value);
+      if (!w || !h || w < 15 || h < 10 || w > 100 || h > 100) return toast("ขนาดต้องอยู่ระหว่าง 15–100 × 10–100 มม.");
+      size = [w, h]; lsSet("toydex.size", size); renderLabels();
+    });
+    $("#lq") && ($("#lq").oninput = (e) => { L.q = e.target.value; clearTimeout(draw._t); draw._t = setTimeout(() => { draw(); const i = $("#lq"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 400); });
+    view().querySelectorAll("[data-flt]").forEach((b) => (b.onclick = () => { L.filter = b.dataset.flt; draw(); }));
+    $("#lloc") && ($("#lloc").onchange = (e) => { L.loc = e.target.value; draw(); });
+    view().querySelectorAll("#picks input").forEach((cb) => (cb.onchange = () => { cb.checked ? L.sel.add(cb.dataset.k) : L.sel.delete(cb.dataset.k); draw(); }));
+    $("#selAll").onclick = () => { list.forEach((s) => L.sel.add(L.mode === "items" ? s.id : [s.r, s.c, s.sh].join("|"))); draw(); };
+    $("#selNone").onclick = () => { L.sel.clear(); draw(); };
+    if (!L.sel.size) return;
+    if (L.mode === "loc" && [...L.sel].some((k) => !(S.lists.locCodes || {})[k])) {
+      ensureLocCodes([...L.sel]).then(draw).catch((e) => toast("สร้างรหัสที่เก็บไม่ได้: " + e.code)); return;
+    }
+
+    const labs = labelsFor().map((l) => ({ ...l, canvas: renderLabel(l, size[0], size[1]) }));
+    const prev = $("#prev");
+    labs.forEach((l) => { const im = new Image(); im.src = l.canvas.toDataURL("image/png"); im.style.width = Math.min(170, size[0] * 3.4) + "px"; prev.appendChild(im); });
+    const files = async () => Promise.all(labs.map((l) => new Promise((res) => l.canvas.toBlob((b) => res(new File([b], `label-${l.title.replace(/[^\w-]+/g, "_")}.png`, { type: "image/png" })), "image/png"))));
+    $("#share").onclick = async () => {
+      const fs = await files();
+      if (navigator.canShare && navigator.canShare({ files: fs })) {
+        try { await navigator.share({ files: fs, title: "ToyDex labels" }); } catch (e) { if (e.name !== "AbortError") toast("แชร์ไม่สำเร็จ ลองดาวน์โหลดแทน"); }
+      } else toast("เครื่องนี้แชร์ไฟล์ไม่ได้ ใช้ปุ่มดาวน์โหลดแทน");
+    };
+    $("#dl").onclick = async () => {
+      const fs = await files();
+      for (const f of fs) { const a = document.createElement("a"); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); await new Promise((r) => setTimeout(r, 350)); }
+    };
+    $("#a4").onclick = () => {
+      const pa = $("#printArea");
+      pa.innerHTML = labs.map((l) => `<img src="${l.canvas.toDataURL("image/png")}" style="width:${size[0]}mm;height:${size[1]}mm">`).join("");
+      setTimeout(() => window.print(), 200);
+    };
+    $("#mark") && ($("#mark").onclick = async () => {
+      const ids = [...L.sel].filter((id) => S.items.has(id));
+      if (!confirm(`บันทึกว่าพิมพ์ฉลากแล้ว ${ids.length} ชิ้น?`)) return;
+      try {
+        const now = Date.now();
+        for (let i = 0; i < ids.length; i += 200) {
+          const b = writeBatch(db);
+          for (const id of ids.slice(i, i + 200)) {
+            const s = S.items.get(id);
+            b.update(doc(db, "index", "c" + (s.ch || 0)), { [`items.${id}.lp`]: now });
+            b.set(doc(db, "items", id), { labelPrintedAt: now }, { merge: true });
+          }
+          await b.commit();
+        }
+        L.sel.clear(); toast("บันทึกแล้ว"); setTimeout(draw, 300);
+      } catch (e) { toast("บันทึกไม่สำเร็จ: " + e.code); }
+    });
+  };
+  draw();
 }

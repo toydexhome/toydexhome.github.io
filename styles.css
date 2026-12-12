@@ -111,3 +111,25 @@ label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
 input[type=range]{padding:0;border:0}
 .login{max-width:360px;margin:40px auto;text-align:center}
 .login .logo{font-size:56px}
+
+/* phase 2 */
+.scanwrap{position:relative;width:100%;max-width:480px;margin:0 auto;aspect-ratio:1;background:#000;border-radius:var(--r);overflow:hidden}
+.scanwrap video{width:100%;height:100%;object-fit:cover}
+.scanwrap .aim{position:absolute;inset:18%;border:3px solid rgba(255,255,255,.9);border-radius:16px;box-shadow:0 0 0 999px rgba(0,0,0,.35)}
+.qrbox{display:flex;gap:12px;align-items:center}
+.qrbox img{width:110px;height:110px;image-rendering:pixelated;background:#fff;border-radius:8px}
+.pick{display:flex;align-items:center;gap:10px;padding:8px 4px;border-bottom:1px solid var(--line)}
+.pick input{width:22px;height:22px;flex:none}
+.pick .t{flex:1;min-width:0}
+.pick .t div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pick .ok{font-size:12px;color:var(--own);flex:none}
+.labelprev{display:flex;flex-wrap:wrap;gap:8px}
+.labelprev img{border:1px solid var(--line);border-radius:4px;background:#fff;max-width:46%}
+.banner{background:#eef2ff;border-radius:10px;padding:10px 12px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px}
+#printArea{display:none}
+@media print{
+  @page{margin:6mm}
+  body > *:not(#printArea){display:none!important}
+  #printArea{display:flex!important;flex-wrap:wrap;gap:2mm}
+  #printArea img{display:block;break-inside:avoid;outline:0.2mm dashed #bbb}
+}
