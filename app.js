@@ -408,7 +408,7 @@ async function renderForm(id) {
       buyDate: status === "wish" ? "" : g("buyDate"), buyFrom: status === "wish" ? "" : g("buyFrom"),
       soldDate: status === "sold" ? g("soldDate") : "", soldPrice: status === "sold" ? num(g("soldPrice")) : null, soldTo: status === "sold" ? g("soldTo") : "",
       room: status === "owned" ? g("room") : "", cabinet: status === "owned" ? g("cabinet") : "", shelf: status === "owned" ? g("shelf") : "",
-      notes: g("notes"),
+      notes: g("notes"), demo: !!it.demo,
     };
     if (!data.name) { toast("กรุณาใส่ชื่อสินค้า"); return; }
     const btn = $("#save"); btn.disabled = true; btn.textContent = "กำลังบันทึก…";
@@ -429,7 +429,7 @@ function summaryOf(d, code, seq, ch, pv) {
     c: code, seq, ch, n: d.name, st: d.status,
     cat: d.category || null, typ: d.type || null, br: d.brand || null, ser: d.series || null,
     yr: d.year ?? null, pr: d.price ?? null, val: d.value ?? null, sp: d.soldPrice ?? null,
-    rm: d.room || null, cb: d.cabinet || null, sh: d.shelf || null, pv: pv || 0, u: Date.now(),
+    rm: d.room || null, cb: d.cabinet || null, sh: d.shelf || null, pv: pv || 0, u: Date.now(), dm: d.demo ? 1 : 0,
   };
 }
 
@@ -600,6 +600,10 @@ function renderSettings() {
         <button class="btn" id="csv">⬇️ Export CSV</button>
         <button class="btn danger" id="logout">ออกจากระบบ</button>
       </div>
+      <div class="row" style="margin-top:8px">
+        <button class="btn" id="seed">🧪 ใส่ข้อมูลตัวอย่าง</button>
+        <button class="btn" id="unseed">🧹 ลบข้อมูลตัวอย่าง</button>
+      </div>
       <p class="muted small">ทั้งหมด ${S.items.size} ชิ้น · ซีรีส์: ใส่จำนวนตัวทั้งหมดเพื่อใช้ทำ checklist</p>
     </div>
     ${Object.keys(LIST_KEYS).map(block).join("")}`;
@@ -624,6 +628,100 @@ function renderSettings() {
     await setDoc(doc(db, "meta", "lists"), { seriesTotal: { [inp.dataset.total]: num(inp.value) } }, { merge: true }); toast("บันทึกจำนวนแล้ว");
   }));
   $("#csv").onclick = exportCsv;
+  $("#seed").onclick = seedDemo;
+  $("#unseed").onclick = unseedDemo;
+}
+
+// ---------- demo data ----------
+function drawToy(kind, color, bg) {
+  const c = document.createElement("canvas"); c.width = c.height = 600;
+  const x = c.getContext("2d");
+  const g = x.createLinearGradient(0, 0, 0, 600); g.addColorStop(0, bg); g.addColorStop(1, "#ffffff");
+  x.fillStyle = g; x.fillRect(0, 0, 600, 600);
+  x.fillStyle = "rgba(0,0,0,.08)"; x.beginPath(); x.ellipse(300, 470, 210, 28, 0, 0, 7); x.fill();
+  const rr = (X, Y, W, H, R, col) => { x.fillStyle = col; x.beginPath(); x.roundRect(X, Y, W, H, R); x.fill(); };
+  const circ = (X, Y, R, col) => { x.fillStyle = col; x.beginPath(); x.arc(X, Y, R, 0, 7); x.fill(); };
+  if (kind === "car") {
+    rr(110, 300, 380, 110, 40, color); rr(190, 220, 210, 110, 50, color);
+    rr(215, 240, 75, 60, 14, "#cfe8ff"); rr(305, 240, 75, 60, 14, "#cfe8ff");
+    circ(195, 420, 52, "#222"); circ(405, 420, 52, "#222"); circ(195, 420, 22, "#bbb"); circ(405, 420, 22, "#bbb");
+    rr(455, 330, 30, 20, 6, "#ffe066");
+  } else if (kind === "robot") {
+    rr(225, 110, 150, 120, 24, color); circ(265, 165, 18, "#fff"); circ(335, 165, 18, "#fff"); circ(265, 165, 8, "#222"); circ(335, 165, 8, "#222");
+    rr(290, 75, 20, 40, 8, "#888"); circ(300, 70, 14, "#ff6b6b");
+    rr(200, 240, 200, 170, 26, color); rr(245, 280, 110, 60, 12, "#ffe066");
+    rr(150, 255, 40, 130, 18, "#888"); rr(410, 255, 40, 130, 18, "#888");
+    rr(225, 410, 55, 60, 12, "#666"); rr(320, 410, 55, 60, 12, "#666");
+  } else if (kind === "figure") {
+    circ(300, 160, 70, "#ffd7b5"); rr(230, 85, 140, 50, 25, "#4a3b2a");
+    circ(275, 165, 8, "#222"); circ(325, 165, 8, "#222");
+    rr(225, 235, 150, 160, 40, color); rr(180, 250, 40, 120, 20, color); rr(380, 250, 40, 120, 20, color);
+    rr(240, 390, 50, 80, 16, "#334"); rr(310, 390, 50, 80, 16, "#334");
+  } else if (kind === "blocks") {
+    const cols = [color, "#ffd43b", "#51cf66", "#339af0"];
+    [[150, 330], [300, 330], [225, 200]].forEach(([X, Y], i) => {
+      rr(X, Y, 150, 120, 14, cols[i % 4]); for (let k = 0; k < 3; k++) rr(X + 18 + k * 44, Y - 22, 28, 26, 6, cols[i % 4]);
+    });
+  } else if (kind === "plane") {
+    rr(120, 270, 360, 70, 35, color); x.fillStyle = color;
+    x.beginPath(); x.moveTo(270, 290); x.lineTo(200, 160); x.lineTo(250, 160); x.lineTo(350, 290); x.fill();
+    x.beginPath(); x.moveTo(270, 320); x.lineTo(200, 450); x.lineTo(250, 450); x.lineTo(350, 320); x.fill();
+    x.beginPath(); x.moveTo(140, 280); x.lineTo(110, 210); x.lineTo(150, 210); x.lineTo(190, 280); x.fill();
+    for (let k = 0; k < 4; k++) circ(330 + k * 32, 300, 9, "#cfe8ff");
+  }
+  const t = document.createElement("canvas"); t.width = t.height = 160; t.getContext("2d").drawImage(c, 0, 0, 160, 160);
+  return { full: encode(c, 0.72), thumb: encode(t, 0.6) };
+}
+
+const DEMO = [
+  ["Skyline GT-R R34", "owned", "รถเหล็ก", "รถสปอร์ต", "Hot Wheels", "JDM Legends", 2023, 120, "car", "#e03131", "#ffe3e3", ["ห้องนอน", "ตู้ A", "ชั้น 1"]],
+  ["Supra MK4", "owned", "รถเหล็ก", "รถสปอร์ต", "Hot Wheels", "JDM Legends", 2022, 120, "car", "#f08c00", "#fff4e6", ["ห้องนอน", "ตู้ A", "ชั้น 1"]],
+  ["Civic Type R EK9", "wish", "รถเหล็ก", "รถสปอร์ต", "Hot Wheels", "JDM Legends", 2024, 150, "car", "#f8f9fa", "#e7f5ff", null],
+  ["RX-7 FD", "sold", "รถเหล็ก", "รถสปอร์ต", "Hot Wheels", "JDM Legends", 2021, 100, "car", "#1971c2", "#e7f5ff", null],
+  ["รถดับเพลิง No.41", "owned", "รถเหล็ก", "รถบริการ", "Tomica", "Tomica Classic", 2020, 199, "car", "#c92a2a", "#fff5f5", ["ห้องนอน", "ตู้ A", "ชั้น 2"]],
+  ["รถตำรวจ Crown", "owned", "รถเหล็ก", "รถบริการ", "Tomica", "Tomica Classic", 2019, 199, "car", "#343a40", "#f1f3f5", ["ห้องนอน", "ตู้ A", "ชั้น 2"]],
+  ["หุ่นยนต์ฮีโร่สีน้ำเงิน", "owned", "หุ่นยนต์", "โมเดลประกอบ", "Bandai", "HG Series", 2018, 850, "robot", "#4c6ef5", "#edf2ff", ["ห้องนั่งเล่น", "ตู้ B", "ชั้น 3"]],
+  ["หุ่นยนต์นักรบสีแดง", "wish", "หุ่นยนต์", "โมเดลประกอบ", "Bandai", "HG Series", 2020, 900, "robot", "#e03131", "#fff5f5", null],
+  ["ฟิกเกอร์นักบินอวกาศ", "owned", "ฟิกเกอร์", "ฟิกเกอร์", "Funko", "Space Heroes", 2021, 590, "figure", "#f8f9fa", "#e3fafc", ["ห้องนั่งเล่น", "ตู้ B", "ชั้น 1"]],
+  ["ฟิกเกอร์นักผจญภัย", "sold", "ฟิกเกอร์", "ฟิกเกอร์", "Funko", "Space Heroes", 2020, 590, "figure", "#2f9e44", "#ebfbee", null],
+  ["ชุดตัวต่อบ้านในเมือง", "owned", "ตัวต่อ", "ชุดตัวต่อ", "LEGO", "City", 2022, 1290, "blocks", "#e03131", "#fff9db", ["ห้องเก็บของ", "ตู้ C", "ชั้น 1"]],
+  ["เครื่องบินโดยสาร 1:400", "owned", "เครื่องบิน", "โมเดลเครื่องบิน", "Gemini Jets", "Airliners", 2019, 1500, "plane", "#1864ab", "#e7f5ff", ["ห้องเก็บของ", "ตู้ C", "ชั้น 2"]],
+];
+
+async function seedDemo() {
+  if (!confirm(`ใส่ข้อมูลตัวอย่าง ${DEMO.length} ชิ้น (มีรูป) เพื่อดูหน้าตาแอป?\nลบทิ้งได้ทีหลังด้วยปุ่ม "ลบข้อมูลตัวอย่าง"`)) return;
+  const btn = $("#seed"); btn.disabled = true;
+  try {
+    let i = 0;
+    for (const [name, status, category, type, brand, series, year, price, kind, col, bg, loc] of DEMO) {
+      btn.textContent = `กำลังใส่… ${++i}/${DEMO.length}`;
+      const d = {
+        name, status, category, type, brand, series, year, price, value: null,
+        buyDate: status === "wish" ? "" : `${year}-0${(i % 9) + 1}-15`, buyFrom: status === "wish" ? "" : "ร้านของเล่น (ตัวอย่าง)",
+        soldDate: status === "sold" ? "2026-11-20" : "", soldPrice: status === "sold" ? Math.round(price * 1.6) : null, soldTo: status === "sold" ? "ขายออนไลน์ (ตัวอย่าง)" : "",
+        room: loc?.[0] || "", cabinet: loc?.[1] || "", shelf: loc?.[2] || "",
+        notes: "ข้อมูลตัวอย่าง", demo: true,
+      };
+      await saveItem(null, d, {}, drawToy(kind, col, bg), status);
+      await addToLists(d);
+    }
+    await setDoc(doc(db, "meta", "lists"), { seriesTotal: { "JDM Legends": 6, "HG Series": 4, "Tomica Classic": 5 } }, { merge: true });
+    toast("ใส่ข้อมูลตัวอย่างแล้ว"); location.hash = "#/";
+  } catch (e) { toast("ใส่ไม่สำเร็จ: " + (e.code || e.message), 4000); btn.disabled = false; btn.textContent = "🧪 ใส่ข้อมูลตัวอย่าง"; }
+}
+
+async function unseedDemo() {
+  const demo = [...S.items.values()].filter((s) => s.dm);
+  if (!demo.length) return toast("ไม่มีข้อมูลตัวอย่าง");
+  if (!confirm(`ลบข้อมูลตัวอย่าง ${demo.length} ชิ้น?`)) return;
+  try {
+    const b = writeBatch(db);
+    for (const s of demo) {
+      b.delete(doc(db, "items", s.id)); b.delete(doc(db, "photos", s.id)); b.delete(doc(db, "thumbs", s.id));
+      b.update(doc(db, "index", "c" + (s.ch || 0)), { [`items.${s.id}`]: deleteField() });
+    }
+    await b.commit(); toast("ลบข้อมูลตัวอย่างแล้ว");
+  } catch (e) { toast("ลบไม่สำเร็จ: " + e.code); }
 }
 
 function exportCsv() {
