@@ -197,3 +197,5 @@ details.help[open] summary::after{content:"▴"}
 .zoomrow{display:flex;align-items:center;gap:8px;margin-top:10px}
 .zoomrow input{flex:1}
 .zoomrow b{min-width:40px;text-align:right}
+.camswitch{position:absolute;left:10px;bottom:10px;width:44px;height:44px;border-radius:50%;border:0;background:rgba(0,0,0,.5);font-size:20px}
+.caminfo{font-size:11px;color:var(--muted,#868e96);margin-top:6px;word-break:break-word}

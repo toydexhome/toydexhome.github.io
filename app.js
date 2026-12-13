@@ -9,7 +9,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const APP_VERSION = "3.0";
+const APP_VERSION = "3.1";
 const EDITORS = ["rerk.th@gmail.com", "sasiporn.yanil@gmail.com"];
 const CHUNK_SIZE = 1500;
 const STATUS = { owned: "มีในคลัง", wish: "Wish list", sold: "ขายแล้ว" };
@@ -1174,43 +1174,110 @@ function handleScan(text) {
   toast("QR นี้ไม่ใช่ของ ToyDex");
   return false;
 }
+async function decodeQRFrom(src, w, h) {
+  // try full image then centre crops (helps when the QR is small in a big photo)
+  const cv = document.createElement("canvas"), cx = cv.getContext("2d", { willReadFrequently: true });
+  let det = null;
+  try { if ("BarcodeDetector" in window && (await BarcodeDetector.getSupportedFormats()).includes("qr_code")) det = new BarcodeDetector({ formats: ["qr_code"] }); } catch { }
+  if (!det) await loadJsQR();
+  for (const f of [1, 0.6, 0.4, 0.25]) {
+    const cw = Math.round(w * f), ch = Math.round(h * f), max = det ? 2400 : 1400, k = Math.min(1, max / Math.max(cw, ch));
+    cv.width = Math.round(cw * k); cv.height = Math.round(ch * k);
+    cx.drawImage(src, (w - cw) / 2, (h - ch) / 2, cw, ch, 0, 0, cv.width, cv.height);
+    try {
+      if (det) { const r = await det.detect(cv); if (r[0]?.rawValue) return r[0].rawValue; }
+      else { const r = window.jsQR(cx.getImageData(0, 0, cv.width, cv.height).data, cv.width, cv.height); if (r?.data) return r.data; }
+    } catch { }
+  }
+  return null;
+}
+
 async function renderScan() {
   view().innerHTML = `
     <div class="card">
       <h2>สแกน QR</h2>
       <div class="scanwrap" id="scanWrap"><video id="vid" playsinline muted></video><div class="aim"></div><div class="focusring hidden" id="fring"></div>
-        <button class="camtorch hidden" id="torch" aria-label="ไฟฉาย">🔦</button></div>
+        <button class="camtorch hidden" id="torch" aria-label="ไฟฉาย">🔦</button>
+        <button class="camswitch hidden" id="camSw" aria-label="สลับกล้อง">🔄</button></div>
       <div class="zoomrow hidden" id="zoomRow"><span>🔍</span><input type="range" id="zoom" min="1" max="4" step="0.1" value="2"><b id="zoomVal">2.0×</b></div>
+      <div class="caminfo" id="camInfo"></div>
       <p class="muted small" id="scanMsg">เล็งกล้องไปที่ฉลาก QR · ฉลากเล็กให้ถือห่าง 15–20 ซม. แล้วใช้ซูม · แตะภาพเพื่อโฟกัส</p>
+      <label class="btn block" style="margin-bottom:10px">📸 ถ่ายรูปสแกน (ใช้กล้องมือถือ ละเอียดเต็ม)<input type="file" id="shot" accept="image/*" capture="environment" hidden></label>
       <div class="row"><input id="codeIn" placeholder="หรือพิมพ์รหัส เช่น OT-0001" autocapitalize="characters"><button class="btn pri" style="flex:none" id="goCode">ไป</button></div>
     </div>`;
   $("#goCode").onclick = () => { const v = $("#codeIn").value.trim(); if (v) location.hash = "#/c/" + v.toUpperCase(); };
   $("#codeIn").onkeydown = (e) => e.key === "Enter" && $("#goCode").click();
-  try {
-    scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
-  } catch (e) { $("#scanMsg").textContent = "เปิดกล้องไม่ได้ กรุณาอนุญาตให้ใช้กล้อง หรือพิมพ์รหัสด้านล่าง"; return; }
-  if (!location.hash.startsWith("#/scan")) { stopScan(); return; }
-  const v = $("#vid"); v.srcObject = scanStream; await v.play().catch(() => { });
+  $("#shot").onchange = async (e) => {
+    const f = e.target.files?.[0]; e.target.value = ""; if (!f) return;
+    const msg = $("#scanMsg"); msg.textContent = "กำลังอ่าน QR จากรูป…";
+    try {
+      const bmp = await createImageBitmap(f);
+      const text = await decodeQRFrom(bmp, bmp.width, bmp.height);
+      if (text && handleScan(text)) { stopScan(); return; }
+      msg.textContent = text ? "อ่านได้แต่ไม่ใช่ QR ของ ToyDex" : "อ่าน QR ในรูปไม่ได้ — ถ่ายใหม่ให้ QR ชัดและอยู่กลางภาพ";
+    } catch { msg.textContent = "เปิดรูปไม่ได้"; }
+  };
 
-  // ---- camera controls: continuous focus, tap-to-focus, zoom, torch ----
-  const track = scanStream.getVideoTracks()[0];
-  const caps = (track.getCapabilities && track.getCapabilities()) || {};
-  const apply = (c) => track.applyConstraints({ advanced: [c] }).catch(() => { });
-  const focusModes = caps.focusMode || [];
-  if (focusModes.includes("continuous")) await apply({ focusMode: "continuous" });
-  const hwZoom = caps.zoom && caps.zoom.max > 1;
-  const zMax = hwZoom ? Math.min(4, caps.zoom.max) : 4, zMin = hwZoom ? Math.max(1, caps.zoom.min || 1) : 1;
-  let zoom = Math.min(zMax, lsGet("toydex.zoom", 2));
-  const zr = $("#zoom"); zr.min = zMin; zr.max = zMax; zr.value = zoom; $("#zoomRow").classList.remove("hidden");
+  const v = $("#vid");
+  let track = null, caps = {}, focusModes = [], hwZoom = false, zoom = 2, cams = [], camId = "";
+  const apply = (c) => (track ? track.applyConstraints({ advanced: [c] }).catch(() => { }) : Promise.resolve());
+  const isBack = (d) => /back|rear|environment|หลัง/i.test(d.label);
+  const camNo = (d) => { const m = d.label.match(/camera2?\s*(\d+)/i) || d.label.match(/(\d+)/); return m ? +m[1] : 99; };
+
+  const open = async (deviceId) => {
+    if (scanStream) scanStream.getTracks().forEach((t) => t.stop());
+    const video = { width: { ideal: 1920 }, height: { ideal: 1080 } };
+    if (deviceId) video.deviceId = { exact: deviceId }; else video.facingMode = "environment";
+    scanStream = await navigator.mediaDevices.getUserMedia({ video, audio: false });
+    track = scanStream.getVideoTracks()[0];
+    camId = track.getSettings?.().deviceId || deviceId || "";
+    v.srcObject = scanStream; await v.play().catch(() => { });
+    caps = (track.getCapabilities && track.getCapabilities()) || {};
+    focusModes = caps.focusMode || [];
+    if (focusModes.includes("continuous")) await apply({ focusMode: "continuous" });
+    hwZoom = !!(caps.zoom && caps.zoom.max > 1);
+    const zMax = hwZoom ? Math.min(4, caps.zoom.max) : 4, zMin = hwZoom ? Math.max(1, caps.zoom.min || 1) : 1;
+    zoom = Math.max(zMin, Math.min(zMax, lsGet("toydex.zoom", 2)));
+    const zr = $("#zoom"); zr.min = zMin; zr.max = zMax; zr.value = zoom; $("#zoomRow").classList.remove("hidden");
+    v.style.transform = ""; setZoom(zoom);
+    const tb = $("#torch"); tb.classList.toggle("hidden", !caps.torch); tb.classList.remove("on");
+    const st = track.getSettings?.() || {};
+    const label = (cams.find((d) => d.deviceId === camId) || {}).label || track.label || "กล้อง";
+    $("#camInfo").textContent = `📷 ${label} · ${st.width || v.videoWidth}×${st.height || v.videoHeight} · โฟกัส: ${focusModes.length ? focusModes.join("/") : "ไม่รายงาน"} · ซูม: ${hwZoom ? "กล้อง" : "ขยายภาพ"}${cams.length > 1 ? ` · กล้อง ${cams.findIndex((d) => d.deviceId === camId) + 1}/${cams.length}` : ""}`;
+  };
   const setZoom = (z) => {
     zoom = +z; $("#zoomVal").textContent = zoom.toFixed(1) + "×"; lsSet("toydex.zoom", zoom);
     if (hwZoom) apply({ zoom }); else v.style.transform = `scale(${zoom})`;
   };
-  zr.oninput = (e) => setZoom(e.target.value); setZoom(zoom);
-  if (caps.torch) {
-    let on = false; const tb = $("#torch"); tb.classList.remove("hidden");
-    tb.onclick = (e) => { e.stopPropagation(); on = !on; apply({ torch: on }); tb.classList.toggle("on", on); };
-  }
+  $("#zoom").oninput = (e) => setZoom(e.target.value);
+
+  try {
+    await open(lsGet("toydex.cam", "") || null).catch(() => open(null));
+  } catch (e) { $("#scanMsg").textContent = "เปิดกล้องไม่ได้ กรุณาอนุญาตให้ใช้กล้อง หรือใช้ 📸 ถ่ายรูปสแกน / พิมพ์รหัสด้านล่าง"; return; }
+  if (!location.hash.startsWith("#/scan")) { stopScan(); return; }
+
+  // list cameras (labels are available after permission) and pick the main back camera
+  try {
+    const all = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput");
+    const back = all.filter(isBack);
+    cams = (back.length ? back : all).sort((a, b) => camNo(a) - camNo(b));
+    const saved = lsGet("toydex.cam", "");
+    const want = cams.find((d) => d.deviceId === saved) || cams[0];
+    if (want && want.deviceId && want.deviceId !== camId) await open(want.deviceId);
+    else await open(camId || null);
+    if (cams.length > 1) {
+      const sw = $("#camSw"); sw.classList.remove("hidden");
+      sw.onclick = async (e) => {
+        e.stopPropagation();
+        const i = cams.findIndex((d) => d.deviceId === camId), next = cams[(i + 1) % cams.length];
+        try { await open(next.deviceId); lsSet("toydex.cam", next.deviceId); toast("สลับเป็น " + (next.label || "กล้องถัดไป")); }
+        catch { toast("เปิดกล้องนี้ไม่ได้"); await open(camId).catch(() => { }); }
+      };
+    }
+  } catch { }
+  if (!location.hash.startsWith("#/scan")) { stopScan(); return; }
+
+  $("#torch").onclick = (e) => { e.stopPropagation(); const tb = $("#torch"), on = !tb.classList.contains("on"); apply({ torch: on }); tb.classList.toggle("on", on); };
   $("#scanWrap").onclick = (e) => {
     const r = e.currentTarget.getBoundingClientRect(), px = (e.clientX - r.left) / r.width, py = (e.clientY - r.top) / r.height;
     const ring = $("#fring"); ring.style.left = px * 100 + "%"; ring.style.top = py * 100 + "%";
@@ -1233,7 +1300,6 @@ async function renderScan() {
     if (busy || t - last < 180 || v.readyState < 2) return;
     busy = true; last = t;
     try {
-      // decode the centre square; with digital zoom crop tighter so small QR gets more pixels
       const full = Math.min(v.videoWidth, v.videoHeight), s = Math.round(hwZoom ? full : full / zoom), d = Math.min(detector ? 1080 : 800, s);
       cv.width = cv.height = d; cx.drawImage(v, (v.videoWidth - s) / 2, (v.videoHeight - s) / 2, s, s, 0, 0, d, d);
       let text = null;
@@ -1681,6 +1747,8 @@ const HELP = [
       <li>หรือกด <b>📷 สแกน</b> ในแอป (ครั้งแรกให้กด "อนุญาต" ใช้กล้อง) · พิมพ์รหัสเองได้ที่ช่องด้านล่าง</li>
       <li><b>ฉลากเล็ก (D11 12 มม.)</b> อย่าถือใกล้เกินไป กล้องจะโฟกัสไม่ได้ — ถือห่าง <b>15–20 ซม.</b> แล้วใช้แถบ <b>🔍 ซูม</b> (เริ่มต้น 2×, ปรับ 1–4× ระบบจำค่าไว้)</li>
       <li>กล้องโฟกัสอัตโนมัติต่อเนื่อง · <b>แตะที่ภาพ</b> เพื่อสั่งโฟกัสใหม่ตรงจุดนั้น · ปุ่ม <b>🔦</b> เปิดไฟฉาย (แสดงเมื่อกล้องรองรับ)</li>
+      <li>แอปเลือก<b>กล้องหลังตัวหลัก</b>ให้เอง ถ้าภาพยังเบลอกด <b>🔄</b> มุมซ้ายล่างของภาพเพื่อสลับกล้องทีละตัว ระบบจำตัวที่เลือกไว้ · บรรทัด 📷 ใต้ภาพบอกชื่อกล้อง ความละเอียด และการรองรับโฟกัส</li>
+      <li><b>📸 ถ่ายรูปสแกน</b> เปิดแอปกล้องของมือถือ ถ่ายรูปความละเอียดเต็มแล้วอ่าน QR จากรูป — ใช้เมื่อสแกนสดไม่ติด ให้ QR อยู่กลางภาพและชัด</li>
       <li>ดู QR ของแต่ละชิ้นได้ที่หน้ารายละเอียด</li>
     </ul>`],
   ["🏷️ พิมพ์ฉลาก", `
@@ -1723,6 +1791,7 @@ const HELP = [
     </ul>`],
 ];
 const CHANGELOG = [
+  ["3.1", "หน้าสแกน: เลือกกล้องหลังตัวหลักอัตโนมัติ + ปุ่ม 🔄 สลับกล้อง (จำค่า) · ปุ่ม 📸 ถ่ายรูปสแกนด้วยกล้องมือถือความละเอียดเต็ม · บรรทัดข้อมูลกล้อง"],
   ["3.0", "หน้าสแกน: โฟกัสอัตโนมัติต่อเนื่อง · แตะภาพเพื่อโฟกัส · ซูม 1–4× (เริ่ม 2×) · ปุ่มไฟฉาย · กล้องละเอียด 1920 อ่าน QR ฉลากเล็ก D11 ได้ดีขึ้น"],
   ["2.9", "พิมพ์ตรงด้วย Niimbot D11 ผ่านบลูทูธ (Chrome Android) พร้อมแถบสถานะเครื่องพิมพ์ แบต/ม้วน/ฝา/ความคืบหน้า · ขนาดฉลาก D11 12×40 และ 12×30 · บันทึกว่าพิมพ์แล้วอัตโนมัติ"],
   ["2.8", "แสดงมูลค่าประเมินในการ์ดรายการแต่ละชิ้น (ใต้ราคา)"],
