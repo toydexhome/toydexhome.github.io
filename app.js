@@ -9,7 +9,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const APP_VERSION = "2.3";
+const APP_VERSION = "2.4";
 const EDITORS = ["rerk.th@gmail.com", "sasiporn.yanil@gmail.com"];
 const CHUNK_SIZE = 1500;
 const STATUS = { owned: "มีในคลัง", wish: "Wish list", sold: "ขายแล้ว" };
@@ -1532,6 +1532,7 @@ const HELP = [
     </ul>`],
 ];
 const CHANGELOG = [
+  ["2.4", "ข้อความใต้ชื่อแอป: แอปที่สร้างด้วยความรักภรรยา ❤"],
   ["2.3", "หัวแอปใหม่: ไอคอนแอปหน้าชื่อ ToyDex · แสดงชื่อผู้ใช้แบบสั้น · ปุ่ม ? ชิดขวาสุด"],
   ["2.2", "ป้ายเตือนเมื่อแก้ไขข้อมูลตัวอย่าง · ปุ่มรีเซ็ตตัวนับรหัส (เฉพาะตอนยังไม่มีของจริง)"],
   ["2.1", "ข้อมูลตัวอย่างแยกขาด (รหัส EX-, ค่าต่อท้าย \"(ตัวอย่าง)\") · ปุ่มลบตัวอย่างล้างจากฐานข้อมูลถาวร · แสดงรหัสที่จะได้ในฟอร์ม"],
