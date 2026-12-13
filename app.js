@@ -9,7 +9,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const APP_VERSION = "4.3";
+const APP_VERSION = "4.4";
 const EDITORS = ["rerk.th@gmail.com", "sasiporn.yanil@gmail.com"];
 const CHUNK_SIZE = 1500;
 const STATUS = { owned: "มีในคลัง", wish: "Wish list", sold: "ขายแล้ว" };
@@ -544,7 +544,7 @@ async function renderDetail(id, focusBox) {
       <div class="row" style="margin-bottom:10px"><a href="#/" style="flex:none">← กลับ</a><span></span>
         <span class="badge ${it.status}" style="flex:none">${STATUS[it.status] || ""}</span></div>
       ${photo ? `<img class="detail-photo" src="${photo}" alt="">` : `<div class="detail-photo" style="display:grid;place-items:center;font-size:64px">🧸</div>`}
-      ${hasBox && boxPhoto ? `<a href="#/item/${id}/box" class="small" style="display:block;text-align:center;margin-top:6px">📦 ดูรูปกล่อง ↓</a>` : ""}
+      ${boxPhoto ? `<a href="#/item/${id}/box" class="small" style="display:block;text-align:center;margin-top:6px">📦 ดูรูปกล่อง ↓</a>` : ""}
       <div class="muted small" style="margin-top:12px;font-weight:700">${esc(it.code)}${(it.oldCodes || []).length ? ` <span style="font-weight:400">(รหัสเดิม ${esc(it.oldCodes.join(", "))})</span>` : ""}</div>
       <h2 style="margin-top:2px">${esc(it.name)}</h2>
       <dl class="kv">
@@ -565,6 +565,8 @@ async function renderDetail(id, focusBox) {
         ${it.status === "owned" ? `<button class="btn" id="toSold">💰 ขายแล้ว</button>` : ""}
       </div>
     </div>
+    ${!hasBox && boxPhoto ? `<div class="card" id="boxCard"><h3 style="margin-top:0">📦 รูปกล่อง (อ้างอิง)</h3>
+      <img class="detail-photo" src="${boxPhoto}" alt=""><div class="muted small" style="margin-top:6px">ไม่มีกล่องจริงในสต๊อก · เก็บรูปไว้ดูหน้าตากล่อง</div></div>` : ""}
     ${hasBox ? `<div class="card" id="boxCard">
       <h3 style="margin-top:0">📦 กล่อง · ${esc(it.code)}-B</h3>
       ${boxPhoto ? `<img class="detail-photo" src="${boxPhoto}" alt="">` : `<div class="muted small">ยังไม่มีรูปกล่อง (เพิ่มได้ที่ปุ่มแก้ไข)</div>`}
@@ -699,13 +701,13 @@ async function renderForm(id) {
       <div class="muted small" style="margin-top:4px">กดซ้ำเพื่อยกเลิกการเลือก (ไม่ระบุ)</div>
 
       <div id="boxSec" class="card" style="background:#f5f6fa;margin-top:10px">
-        <b>📦 ข้อมูลกล่อง</b>
+        <b id="boxSecTitle">📦 ข้อมูลกล่อง</b>
         <div class="photo-pick" id="bpp" style="max-width:180px;margin-top:8px">${boxPhoto ? `<img src="${boxPhoto}">` : "ยังไม่มีรูปกล่อง"}</div>
         <div class="row" style="margin-top:8px">
           <label class="btn" style="margin:0">📷 ถ่ายรูปกล่อง<input type="file" accept="image/*" capture="environment" id="bcam" hidden></label>
           <label class="btn" style="margin:0">🖼 เลือกรูป<input type="file" accept="image/*" id="bgal" hidden></label>
         </div>
-        <label style="display:flex;align-items:center;gap:8px;color:var(--ink);font-size:15px;margin-top:12px">
+        <label id="boxWithRow" style="display:flex;align-items:center;gap:8px;color:var(--ink);font-size:15px;margin-top:12px">
           <input type="checkbox" id="boxWith" style="width:22px;height:22px" ${it.boxWith === false ? "" : "checked"}> กล่องอยู่คู่กับตัวสินค้า</label>
         <div id="boxLocBox">
           <label>กล่องเก็บที่</label>
@@ -769,8 +771,10 @@ async function renderForm(id) {
     document.querySelectorAll(sel + " button").forEach((x) => x.classList.toggle("on", x.dataset.v === get()));
   }));
   const syncBox = () => {
-    $("#boxSec").classList.toggle("hidden", box !== "yes");
-    $("#boxLocBox").classList.toggle("hidden", $("#boxWith").checked);
+    $("#boxSec").classList.toggle("hidden", !box); // shown for มีกล่อง and ไม่มีกล่อง (reference photo)
+    $("#boxSecTitle").textContent = box === "yes" ? "📦 ข้อมูลกล่อง" : "📦 รูปกล่อง (อ้างอิง ไม่บังคับ) — ไม่มีกล่องจริง";
+    $("#boxWithRow").classList.toggle("hidden", box !== "yes");
+    $("#boxLocBox").classList.toggle("hidden", box !== "yes" || $("#boxWith").checked);
   };
   pk("#segBox", () => box, (v) => { box = v; syncBox(); }); pk("#segHand", () => hand, (v) => (hand = v));
   bindPdate("buyDate"); bindPdate("soldDate");
@@ -842,7 +846,7 @@ function summaryOf(d, code, seq, ch, pv, bpv, oc) {
     c: code, oc: oc || [], seq, ch, n: d.name, st: d.status,
     bx: d.box || null, hd: d.hand || null,
     bw: d.box === "yes" ? (d.boxWith === false ? 0 : 1) : null,
-    bpl: d.box === "yes" && d.boxWith === false ? d.boxPlace || null : null, bps: d.box === "yes" && d.boxWith === false ? d.boxPlaceShelf || null : null, bpv: d.box === "yes" ? bpv || 0 : 0, cat: d.category || null, br: d.brand || null, ser: d.series || null, mn: d.model || null,
+    bpl: d.box === "yes" && d.boxWith === false ? d.boxPlace || null : null, bps: d.box === "yes" && d.boxWith === false ? d.boxPlaceShelf || null : null, bpv: bpv || 0, cat: d.category || null, br: d.brand || null, ser: d.series || null, mn: d.model || null,
     yr: d.year ?? null, pr: d.price ?? null, val: d.value ?? null, ln: d.line || null, q: (d.qty || 1) > 1 ? d.qty : null,
     pl: d.status === "owned" ? d.place || null : null, ps: d.status === "owned" ? d.placeShelf || null : null, pv: pv || 0, u: Date.now(), dm: d.demo ? 1 : 0,
   };
@@ -884,7 +888,7 @@ async function saveItem(id, data, old, newPhoto, prevStatus, newBoxPhoto) {
     const ref = doc(collection(db, "items"));
     const newId = ref.id;
     const pv = newPhoto ? now : 0;
-    const bpv = newBoxPhoto && data.box === "yes" ? now : 0;
+    const bpv = newBoxPhoto ? now : 0;
     await runTransaction(db, async (tx) => {
       const cRef = doc(db, "meta", "counter");
       const cs = await tx.get(cRef);
@@ -913,12 +917,12 @@ async function saveItem(id, data, old, newPhoto, prevStatus, newBoxPhoto) {
   }
   const s = S.items.get(id) || {};
   const pv = newPhoto ? now : (s.pv || 0);
-  const bpv = data.box !== "yes" ? 0 : newBoxPhoto ? now : (s.bpv || 0);
+  const bpv = newBoxPhoto ? now : (s.bpv || 0);
   const notes = [];
   if (prevStatus !== data.status) notes.push(`เปลี่ยนสถานะ: ${STATUS[prevStatus]} → ${STATUS[data.status]}`);
   else notes.push("แก้ไขข้อมูล");
   if (newPhoto) notes.push("เปลี่ยนรูป");
-  if (newBoxPhoto && data.box === "yes") notes.push("เปลี่ยนรูปกล่อง");
+  if (newBoxPhoto) notes.push(data.box === "yes" ? "เปลี่ยนรูปกล่อง" : "เปลี่ยนรูปกล่อง (อ้างอิง)");
   const ob = [old.boxPlace || "", old.boxPlaceShelf || ""].join("|"), nb = [data.boxPlace || "", data.boxPlaceShelf || ""].join("|");
   if (data.box === "yes" && (ob !== nb || old.boxWith !== data.boxWith)) notes.push("ย้ายกล่อง: " + (data.boxWith === false ? (data.boxPlace ? placeLabel(data.boxPlace, data.boxPlaceShelf, false) : "ไม่ระบุ") : "อยู่คู่กับตัวสินค้า"));
   if ((old.place || "") + "|" + (old.placeShelf || "") !== (data.place || "") + "|" + (data.placeShelf || "")) notes.push("ย้ายที่เก็บ: " + (data.place ? placeLabel(data.place, data.placeShelf, false) : "ไม่ระบุ"));
@@ -936,11 +940,9 @@ async function saveItem(id, data, old, newPhoto, prevStatus, newBoxPhoto) {
   const b = writeBatch(db);
   b.set(doc(db, "items", id), { ...data, code, oldCodes: oc, buyFrom: deleteField(), room: deleteField(), cabinet: deleteField(), shelf: deleteField(), boxRoom: deleteField(), boxCabinet: deleteField(), boxShelf: deleteField(), updatedAt: now, history: arrayUnion({ at: now, by, note: notes.join(" · ") }) }, { merge: true });
   b.set(doc(db, "index", "c" + (old.ch ?? s.ch ?? 0)), { items: { [id]: summaryOf(data, code, old.seq, old.ch ?? s.ch ?? 0, pv, bpv, oc) } }, { merge: true });
-  if (data.box === "yes" && newBoxPhoto) {
+  if (newBoxPhoto) { // box photo is kept even when there is no box (reference picture)
     b.set(doc(db, "photos", id + "_b"), { d: newBoxPhoto.full, v: bpv });
     b.set(doc(db, "thumbs", id + "_b"), { d: newBoxPhoto.thumb, v: bpv });
-  } else if (data.box !== "yes" && s.bpv) {
-    b.delete(doc(db, "photos", id + "_b")); b.delete(doc(db, "thumbs", id + "_b"));
   }
   if (newPhoto) {
     b.set(doc(db, "photos", id), { d: newPhoto.full, v: pv });
@@ -2036,6 +2038,7 @@ const HELP = [
     <p><b>ปุ่มสถานะ</b> ทั้งหมด / มีในคลัง / Wish list / ขายแล้ว (ตัวเลข = จำนวน)</p>
     <p><b>ตัวกรอง ▾</b> หมวด · ซีรีส์ · ยี่ห้อ · ที่เก็บ · ชั้น · กล่อง · สภาพ · เรียงลำดับ</p>
     <p>เลือก <b>ซีรีส์</b> แล้วมีกล่องสรุป: มีแล้วกี่ตัว · Wish list · ขายแล้ว · มูลค่าในคลัง</p>
+    <p><b>รูปกล่องอ้างอิง</b> ของที่เลือก "ไม่มีกล่อง" ยังใส่รูปกล่องได้ (เช่น ทิ้งกล่องไปแล้ว หรือหารูปจากเน็ต) แสดงเป็น "📦 รูปกล่อง (อ้างอิง)" ในหน้าของเล่น ไม่มี QR และที่เก็บกล่อง · ถ้าภายหลังได้กล่องมา เปลี่ยนเป็น "มีกล่อง" รูปเดิมยังอยู่</p>
     <p><b>ป้ายบนรูป</b> ×3 = มี 3 ชิ้น (รหัสเดียวกัน) · 📦 = กล่องอยู่ด้วยกัน · 📦↗ = กล่องแยกเก็บ · ไม่มีกล่อง · มือ1 / มือ2</p>`],
   ["📍 ค้นหาตามที่เก็บ", `
     <p>กรองตามที่เก็บ หรือสแกน QR ที่ติดตู้ กล่องโชว์ หรือลัง จะเห็น 2 กลุ่ม: <b>🧸 ของเล่นที่นี่</b> และ <b>📦 กล่องที่นี่</b> (กล่องที่แยกเก็บไว้ตรงนั้น) กด "ล้าง" เพื่อยกเลิกตัวกรองที่เก็บ</p>`],
@@ -2114,6 +2117,7 @@ const HELP = [
     </ul>`],
 ];
 const CHANGELOG = [
+  ["4.4", "ของที่ไม่มีกล่อง ใส่รูปกล่องเป็นรูปอ้างอิงได้ (ไม่มี QR / ที่เก็บกล่อง ไม่นับเป็นกล่องในสต๊อก)"],
   ["4.3", "เพิ่มช่อง ประเภท (ไลน์ย่อยของซีรีส์) ใต้ซีรีส์ · เพิ่มช่อง จำนวน สำหรับของรหัสเดียวกันหลายชิ้น แสดง ×N บนการ์ด นับชิ้นและมูลค่ารวมตามจำนวน · ข้อมูลเดิมไม่เปลี่ยน (นับ 1 ชิ้น)"],
   ["4.2", "ที่เก็บ: เปลี่ยนคำว่า ชื่อเล่น เป็น ชื่อเรียก"],
   ["4.1", "ตัดราคาขายและกำไร/ขาดทุนออก เหลือมูลค่าประเมินเป็นตัวเลขหลัก"],
