@@ -9,7 +9,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const APP_VERSION = "3.1";
+const APP_VERSION = "3.2";
 const EDITORS = ["rerk.th@gmail.com", "sasiporn.yanil@gmail.com"];
 const CHUNK_SIZE = 1500;
 const STATUS = { owned: "มีในคลัง", wish: "Wish list", sold: "ขายแล้ว" };
@@ -1664,9 +1664,15 @@ async function checkUpdate() {
   try {
     const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" });
     const { v } = await r.json();
-    if (v && v !== APP_VERSION) { showUpdateBar(v); return v; }
+    if (v && v !== APP_VERSION) { refreshShell(); showUpdateBar(v); return v; }
   } catch { }
   return null;
+}
+// GitHub Pages lets browsers cache index.html ~10 min; refresh the app-shell URLs the home-screen icon opens
+let shellRefreshed = null;
+function refreshShell() {
+  if (!shellRefreshed) shellRefreshed = Promise.all(["./", "index.html", "version.json"].map((u) => fetch(u, { cache: "reload" }).catch(() => { })));
+  return shellRefreshed;
 }
 function showUpdateBar(v) {
   let bar = $("#updBar");
@@ -1678,7 +1684,8 @@ function showUpdateBar(v) {
   bar.onclick = () => {
     const h = location.hash || "";
     if ((h.startsWith("#/new") || h.startsWith("#/edit")) && !confirm("กำลังกรอกฟอร์มอยู่ ข้อมูลที่ยังไม่บันทึกจะหาย อัปเดตเลยไหม?")) return;
-    location.href = location.pathname + "?u=" + Date.now() + h;
+    bar.innerHTML = "⏳ กำลังอัปเดต…";
+    Promise.race([refreshShell(), new Promise((r) => setTimeout(r, 4000))]).then(() => { location.href = location.pathname + "?u=" + Date.now() + h; });
   };
 }
 setTimeout(checkUpdate, 3000);
@@ -1692,7 +1699,7 @@ const HELP = [
     <p><b>ล็อกอิน</b> กด "ล็อกอินด้วย Google" ใช้ได้เฉพาะ 2 อีเมลที่ตั้งไว้ (rerk.th@gmail.com และ sasiporn.yanil@gmail.com) อีเมลอื่นเข้าไม่ได้ · มุมขวาบนแสดงชื่อเล่นของคนที่ล็อกอิน (👤 ฤกษ์ / 👤 โอ๊ต) และประวัติแต่ละชิ้นก็บอกชื่อเล่นว่าใครทำ</p>
     <p><b>ติดตั้งเป็นแอป</b> เปิดเว็บใน Chrome → เมนู ⋮ → <i>เพิ่มลงในหน้าจอหลัก</i> / iPhone: Safari → ปุ่มแชร์ → <i>เพิ่มไปยังหน้าจอโฮม</i></p>
     <p><b>เมนูด้านล่าง</b> 📦 รายการ · 📷 สแกน · ＋ เพิ่ม · 🏷️ ฉลาก · ⚙️ ตั้งค่า · ปุ่ม ❓ มุมขวาบนเปิดคู่มือนี้</p>
-    <p><b>อัปเดตแอป</b> เมื่อมีเวอร์ชันใหม่จะมีแถบเขียว "🔄 มีเวอร์ชันใหม่" ด้านบน แตะเพื่ออัปเดต · เช็กเองได้ที่ ⚙️ ตั้งค่า → เช็กอัปเดต</p>`],
+    <p><b>อัปเดตแอป</b> เมื่อมีเวอร์ชันใหม่จะมีแถบเขียว "🔄 มีเวอร์ชันใหม่" ด้านบน แตะเพื่ออัปเดต · เช็กเองได้ที่ ⚙️ ตั้งค่า → เช็กอัปเดต · ระบบล้างแคชหน้าแอปให้ ปิดแล้วเปิดใหม่จากไอคอนจะยังเป็นเวอร์ชันล่าสุด</p>`],
   ["＋ เพิ่ม / แก้ไขของเล่น", `
     <p>กด <b>＋ เพิ่ม</b> แล้วกรอก มีแค่ <b>ชื่อสินค้า</b> ที่บังคับ ช่องอื่นเว้นได้ ระบบตั้ง <b>รหัส</b> ให้อัตโนมัติตามซีรีส์ (ดูหัวข้อ "รหัสสินค้า")</p>
     <ul>
@@ -1791,6 +1798,7 @@ const HELP = [
     </ul>`],
 ];
 const CHANGELOG = [
+  ["3.2", "แก้อัปเดตแล้วปิด-เปิดแอปใหม่กลับเป็นเวอร์ชันเก่า: ล้างแคชหน้าแอปตอนพบเวอร์ชันใหม่และตอนแตะอัปเดต"],
   ["3.1", "หน้าสแกน: เลือกกล้องหลังตัวหลักอัตโนมัติ + ปุ่ม 🔄 สลับกล้อง (จำค่า) · ปุ่ม 📸 ถ่ายรูปสแกนด้วยกล้องมือถือความละเอียดเต็ม · บรรทัดข้อมูลกล้อง"],
   ["3.0", "หน้าสแกน: โฟกัสอัตโนมัติต่อเนื่อง · แตะภาพเพื่อโฟกัส · ซูม 1–4× (เริ่ม 2×) · ปุ่มไฟฉาย · กล้องละเอียด 1920 อ่าน QR ฉลากเล็ก D11 ได้ดีขึ้น"],
   ["2.9", "พิมพ์ตรงด้วย Niimbot D11 ผ่านบลูทูธ (Chrome Android) พร้อมแถบสถานะเครื่องพิมพ์ แบต/ม้วน/ฝา/ความคืบหน้า · ขนาดฉลาก D11 12×40 และ 12×30 · บันทึกว่าพิมพ์แล้วอัตโนมัติ"],
