@@ -9,7 +9,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const APP_VERSION = "4.4";
+const APP_VERSION = "4.5";
 const EDITORS = ["rerk.th@gmail.com", "sasiporn.yanil@gmail.com"];
 const CHUNK_SIZE = 1500;
 const STATUS = { owned: "มีในคลัง", wish: "Wish list", sold: "ขายแล้ว" };
@@ -19,8 +19,8 @@ const LIST_KEYS = {
   categories: "หมวดหมู่", series: "ซีรีส์", lines: "ประเภท", brands: "ยี่ห้อ",
 };
 // storage places: ตู้ / กล่องโชว์ (fixed, may have shelves) and ลัง (movable crate with a "where it sits" note)
-const PTYPE = { cab: { p: "C", t: "ตู้", i: "🗄" }, show: { p: "S", t: "กล่องโชว์", i: "🪟" }, crate: { p: "K", t: "ลัง", i: "🧺" } };
-const PTYPE_BY_PFX = { C: "cab", S: "show", K: "crate" };
+const PTYPE = { cab: { p: "C", t: "ตู้", i: "🗄" }, show: { p: "S", t: "กล่องโชว์", i: "🪟" }, crate: { p: "K", t: "ลัง", i: "🧺" }, spot: { p: "P", t: "จุดวาง", i: "🔖" } };
+const PTYPE_BY_PFX = { C: "cab", S: "show", K: "crate", P: "spot" };
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -228,7 +228,7 @@ function placeLabel(code, shelf, withNote = true) {
   return `${placeIcon(code)} ${placeName(code)}${shelf ? " ชั้น " + shelf : ""}${withNote && p?.note ? ` (${p.note})` : ""}`;
 }
 const placeHay = (code) => (code ? placeName(code) + " " + code + " " + (placeOf(code)?.note || "") : "");
-const placeCodes = (t) => Object.keys(S.lists.places || {}).filter((c) => !t || placeType(c) === t).sort((a, b) => a[0] === b[0] ? parseInt(a.slice(1)) - parseInt(b.slice(1)) : "CSK".indexOf(a[0]) - "CSK".indexOf(b[0]));
+const placeCodes = (t) => Object.keys(S.lists.places || {}).filter((c) => !t || placeType(c) === t).sort((a, b) => a[0] === b[0] ? parseInt(a.slice(1)) - parseInt(b.slice(1)) : "CSKP".indexOf(a[0]) - "CSKP".indexOf(b[0]));
 const itemIn = (s, f = S.f) => !!f.pl && s.pl === f.pl && (!f.ps || String(s.ps) === String(f.ps));
 const boxIn = (s, f = S.f) => s.bx === "yes" && s.bw === 0 && !!f.pl && s.bpl === f.pl && (!f.ps || String(s.bps) === String(f.ps));
 const itemPlaceText = (s) => (s.pl ? placeLabel(s.pl, s.ps) : "📍 ยังไม่ระบุที่เก็บ");
@@ -237,6 +237,7 @@ const boxLoc = (s) => (s.bw === 0 ? (s.bpl ? placeLabel(s.bpl, s.bps) : "ยั�
 const placeUsage = (code) => ({ items: [...S.items.values()].filter((s) => s.pl === code), boxes: [...S.items.values()].filter((s) => s.bx === "yes" && s.bw === 0 && s.bpl === code) });
 
 async function newPlace(t, { name = "", sh = 0, note = "", demo = false } = {}) {
+  if (t === "spot" && !name.trim()) throw new Error("จุดวาง ต้องพิมพ์ชื่อ เช่น โต๊ะทำงาน / ชั้นวางหน้าทีวี");
   const pfx = PTYPE[t].p, ref = doc(db, "meta", "lists");
   return runTransaction(db, async (tx) => {
     const d = (await tx.get(ref)).data() || {};
@@ -1090,7 +1091,7 @@ function renderSettings() {
       <p class="muted small">ทั้งหมด ${S.items.size} ชิ้น · ตัวย่อซีรีส์ตั้ง/แก้ได้ในหัวข้อ "ซีรีส์" ด้านล่าง</p>
     </div>
     <div class="card" id="places">
-      <h3 style="margin-top:0">ที่เก็บ (ตู้ · กล่องโชว์ · ลัง)</h3>
+      <h3 style="margin-top:0">ที่เก็บ (ตู้ · กล่องโชว์ · ลัง · จุดวาง)</h3>
       <div id="placeRows"></div>
       <h3>＋ เพิ่มที่เก็บ</h3>
       <div class="seg" id="npType">${Object.entries(PTYPE).map(([k, T]) => `<button type="button" class="pk ${k === "cab" ? "on" : ""}" data-v="${k}">${T.i} ${T.t}</button>`).join("")}</div>
@@ -1727,7 +1728,7 @@ function renderLabels() {
     if (L.mode === "box") return [...L.sel].map((id) => S.items.get(id)).filter(Boolean).map((s) => ({
       key: s.id, url: itemUrl(s.c + "-B"), title: s.c + "-B", sub: "กล่อง " + s.n, foot: s.bw === 0 && s.bpl ? placeLabel(s.bpl, s.bps, false) : "" }));
     return [...L.sel].filter((k) => placeOf(k)).map((k) => { const p = placeOf(k), t = placeType(k); return {
-      key: k, url: placeUrl(k), title: `${PTYPE[t].t} ${parseInt(k.slice(1), 10)}`, sub: p.name || "", foot: t === "crate" ? "สแกนดูของในลัง" : "สแกนดูของในตู้" }; });
+      key: k, url: placeUrl(k), title: `${PTYPE[t].t} ${parseInt(k.slice(1), 10)}`, sub: p.name || "", foot: t === "crate" ? "สแกนดูของในลัง" : t === "spot" ? "สแกนดูของที่จุดนี้" : "สแกนดูของในตู้" }; });
   };
 
   const draw = () => {
@@ -2042,11 +2043,12 @@ const HELP = [
     <p><b>ป้ายบนรูป</b> ×3 = มี 3 ชิ้น (รหัสเดียวกัน) · 📦 = กล่องอยู่ด้วยกัน · 📦↗ = กล่องแยกเก็บ · ไม่มีกล่อง · มือ1 / มือ2</p>`],
   ["📍 ค้นหาตามที่เก็บ", `
     <p>กรองตามที่เก็บ หรือสแกน QR ที่ติดตู้ กล่องโชว์ หรือลัง จะเห็น 2 กลุ่ม: <b>🧸 ของเล่นที่นี่</b> และ <b>📦 กล่องที่นี่</b> (กล่องที่แยกเก็บไว้ตรงนั้น) กด "ล้าง" เพื่อยกเลิกตัวกรองที่เก็บ</p>`],
-  ["🗄 ที่เก็บ: ตู้ · กล่องโชว์ · ลัง", `
-    <p>มี 3 แบบ ทุกใบมีเลขและสติกเกอร์ QR ติดด้านหน้า</p>
+  ["🗄 ที่เก็บ: ตู้ · กล่องโชว์ · ลัง · จุดวาง", `
+    <p>มี 4 แบบ ทุกที่มีเลขและสติกเกอร์ QR ของตัวเอง</p>
     <ul>
       <li><b>ตู้</b> และ <b>กล่องโชว์</b> ตั้งอยู่กับที่ มีชั้น 1, 2, 3… (เช่น ตู้ 1 ชั้น 2)</li>
       <li><b>ลัง</b> ยกย้ายได้ เขียนเองว่าวางอยู่ที่ไหน (เช่น ใต้เตียงห้องนอน)</li>
+      <li><b>🔖 จุดวาง</b> ที่อื่นที่ไม่ใช่ตู้/กล่องโชว์/ลัง <b>พิมพ์ชื่อเอง (บังคับ)</b> เช่น โต๊ะทำงาน · ชั้นวางหน้าทีวี (ใส่ชั้นได้) · ในรถ</li>
       <li>ไม่มีห้อง และไม่ต้องติด QR ทุกชั้น QR ติดแค่ที่ตัวตู้ กล่องโชว์ หรือลัง</li>
     </ul>
     <p>แอปจำ 2 อย่างของเล่น 1 ชิ้น: <b>ตัวของเล่นอยู่ไหน</b> และ <b>กล่องของมันอยู่ไหน</b></p>
@@ -2068,7 +2070,7 @@ const HELP = [
     <p><b>จัดการ</b> ⚙️ ตั้งค่า → ที่เก็บ (เพิ่ม เปลี่ยนชื่อ จำนวนชั้น โน้ต และลบได้เมื่อไม่มีของอยู่) · พิมพ์สติกเกอร์ที่ 🏷️ ฉลาก → โหมด "ที่เก็บ"</p>`],
   ["📷 QR และการสแกน", `
     <ul>
-      <li>QR มี 3 แบบ: <b>สินค้า</b> (OT-0001) · <b>กล่องสินค้า</b> (OT-0001-B) · <b>ที่เก็บ</b> (C01 ตู้ / S01 กล่องโชว์ / K01 ลัง)</li>
+      <li>QR มี 3 แบบ: <b>สินค้า</b> (OT-0001) · <b>กล่องสินค้า</b> (OT-0001-B) · <b>ที่เก็บ</b> (C01 ตู้ / S01 กล่องโชว์ / K01 ลัง / P01 จุดวาง)</li>
       <li>สแกนด้วย <b>กล้องมือถือปกติ</b> → เปิดหน้านั้นทันที (ต้องล็อกอินไว้)</li>
       <li>หรือกด <b>📷 สแกน</b> ในแอป (ครั้งแรกให้กด "อนุญาต" ใช้กล้อง) · พิมพ์รหัสเองได้ที่ช่องด้านล่าง</li>
       <li><b>ฉลากเล็ก (D11 12 มม.)</b> อย่าถือใกล้เกินไป กล้องจะโฟกัสไม่ได้ — ถือห่าง <b>15–20 ซม.</b> แล้วใช้แถบ <b>🔍 ซูม</b> (เริ่มต้น 2×, ปรับ 1–4× ระบบจำค่าไว้)</li>
@@ -2117,6 +2119,7 @@ const HELP = [
     </ul>`],
 ];
 const CHANGELOG = [
+  ["4.5", "ที่เก็บแบบใหม่ 🔖 จุดวาง พิมพ์ชื่อเอง (เช่น โต๊ะทำงาน ชั้นวางหน้าทีวี) มี QR และใส่ชั้นได้"],
   ["4.4", "ของที่ไม่มีกล่อง ใส่รูปกล่องเป็นรูปอ้างอิงได้ (ไม่มี QR / ที่เก็บกล่อง ไม่นับเป็นกล่องในสต๊อก)"],
   ["4.3", "เพิ่มช่อง ประเภท (ไลน์ย่อยของซีรีส์) ใต้ซีรีส์ · เพิ่มช่อง จำนวน สำหรับของรหัสเดียวกันหลายชิ้น แสดง ×N บนการ์ด นับชิ้นและมูลค่ารวมตามจำนวน · ข้อมูลเดิมไม่เปลี่ยน (นับ 1 ชิ้น)"],
   ["4.2", "ที่เก็บ: เปลี่ยนคำว่า ชื่อเล่น เป็น ชื่อเรียก"],
