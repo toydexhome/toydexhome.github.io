@@ -141,3 +141,10 @@ input[type=range]{padding:0;border:0}
 .pdate select{padding:9px 6px;font-size:15px}
 .pdate select:disabled{opacity:.45}
 .updbar{position:sticky;top:0;z-index:30;background:#16a34a;color:#fff;text-align:center;padding:10px 12px;font-weight:700;font-size:14px;cursor:pointer}
+.helpbtn{flex:none;width:28px;height:28px;border-radius:50%;background:rgba(255,255,255,.2);color:#fff;display:grid;place-items:center;font-weight:800}
+details.help summary{cursor:pointer;font-size:16px;list-style:none}
+details.help summary::after{content:"▾";float:right;color:var(--muted)}
+details.help[open] summary::after{content:"▴"}
+.helpbody{font-size:15px;line-height:1.6;margin-top:8px}
+.helpbody ul,.helpbody ol{padding-left:20px;margin:6px 0}
+.helpbody p{margin:6px 0}

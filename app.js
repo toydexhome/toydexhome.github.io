@@ -9,7 +9,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const APP_VERSION = "1.8";
+const APP_VERSION = "1.9";
 const EDITORS = ["rerk.th@gmail.com", "sasiporn.yanil@gmail.com"];
 const CHUNK_SIZE = 1500;
 const STATUS = { owned: "มีในคลัง", wish: "Wish list", sold: "ขายแล้ว" };
@@ -77,7 +77,9 @@ function renderLogin(err = "") {
       <p class="muted">คลังของเล่น</p>
       ${err ? `<p style="color:var(--sold)">${err}</p>` : ""}
       <button class="btn pri block" id="loginBtn">ล็อกอินด้วย Google</button>
+      <button class="btn block" id="helpBtn" style="margin-top:8px">❓ คู่มือการใช้งาน</button>
     </div>`;
+  $("#helpBtn").onclick = () => renderHelp(true);
   $("#loginBtn").onclick = async () => {
     try { await signInWithPopup(auth, new GoogleAuthProvider()); }
     catch (e) { toast("ล็อกอินไม่สำเร็จ: " + (e.code || e.message)); }
@@ -109,7 +111,10 @@ function startSync() {
 // ---------- router ----------
 const onList = () => { const h = location.hash || "#/"; return h === "#/" || h === "#" || h === ""; };
 const onListOrSettings = () => onList() || (location.hash || "").startsWith("#/settings");
-window.addEventListener("hashchange", () => S.user && S.ready && route());
+window.addEventListener("hashchange", () => {
+  if (S.user && S.ready) route();
+  else if (!S.user && (location.hash || "").startsWith("#/help")) renderHelp(true);
+});
 function route() {
   const h = location.hash || "#/";
   const [, p1, p2] = h.split("/");
@@ -128,6 +133,7 @@ function route() {
     Object.assign(S.f, { q: "", status: "all", cat: "", br: "", ser: "", bx: "", hd: "", rm: parts[0] || "", cb: parts[1] || "", sh: parts[2] || "" });
     S._showF = true; location.replace("#/"); return; }
   if (p1 === "scan") { on("scan"); renderScan(); return; }
+  if (p1 === "help") { renderHelp(); return; }
   if (p1 && p1.startsWith("labels")) { on("labels"); renderLabels(); return; }
   if (p1 === "new") { on("new"); renderForm(null); }
   else if (p1 === "item" && p2) { on("list"); renderDetail(p2, h.split("/")[3] === "box"); }
@@ -785,7 +791,7 @@ function renderSettings() {
     <div class="card">
       <h2>ตั้งค่า</h2>
       <div class="small muted">ล็อกอินเป็น</div><div>${esc(S.user.email)}</div>
-      <div class="small muted" style="margin-top:6px">เวอร์ชันแอป v${APP_VERSION} · <a href="#" id="chkUpd">เช็กอัปเดต</a></div>
+      <div class="small muted" style="margin-top:6px">เวอร์ชันแอป v${APP_VERSION} · <a href="#" id="chkUpd">เช็กอัปเดต</a> · <a href="#/help">❓ คู่มือ</a></div>
       <label>ตัวอักษรนำหน้ารหัส (ใช้กับของที่เพิ่มใหม่)</label>
       <div class="row"><input id="prefix" value="${esc(L.prefix)}" maxlength="6"><button class="btn" style="flex:none" id="savePrefix">บันทึก</button></div>
       <div class="row" style="margin-top:12px">
@@ -1274,3 +1280,102 @@ function showUpdateBar(v) {
 setTimeout(checkUpdate, 3000);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkUpdate(); });
 setInterval(checkUpdate, 30 * 60 * 1000);
+
+
+// =================== help ===================
+const HELP = [
+  ["🚀 เริ่มต้นใช้งาน", `
+    <p><b>ล็อกอิน</b> กด "ล็อกอินด้วย Google" ใช้ได้เฉพาะ 2 อีเมลที่ตั้งไว้ (rerk.th@gmail.com และ sasiporn.yanil@gmail.com) อีเมลอื่นเข้าไม่ได้</p>
+    <p><b>ติดตั้งเป็นแอป</b> เปิดเว็บใน Chrome → เมนู ⋮ → <i>เพิ่มลงในหน้าจอหลัก</i> / iPhone: Safari → ปุ่มแชร์ → <i>เพิ่มไปยังหน้าจอโฮม</i></p>
+    <p><b>เมนูด้านล่าง</b> 📦 รายการ · 📷 สแกน · ＋ เพิ่ม · 🏷️ ฉลาก · ⚙️ ตั้งค่า · ปุ่ม ❓ มุมขวาบนเปิดคู่มือนี้</p>
+    <p><b>อัปเดตแอป</b> เมื่อมีเวอร์ชันใหม่จะมีแถบเขียว "🔄 มีเวอร์ชันใหม่" ด้านบน แตะเพื่ออัปเดต · เช็กเองได้ที่ ⚙️ ตั้งค่า → เช็กอัปเดต</p>`],
+  ["＋ เพิ่ม / แก้ไขของเล่น", `
+    <p>กด <b>＋ เพิ่ม</b> แล้วกรอก มีแค่ <b>ชื่อสินค้า</b> ที่บังคับ ช่องอื่นเว้นได้ ระบบตั้ง <b>รหัส</b> ให้อัตโนมัติ เช่น OT-0001</p>
+    <ul>
+      <li><b>รูป</b> 📷 ถ่ายรูป หรือ 🖼 เลือกรูป → ลากเลื่อน / ถ่างนิ้วซูม / ⟳ หมุน → "ใช้รูปนี้" ระบบย่อรูปให้เอง</li>
+      <li><b>สถานะ</b> มีในคลัง · Wish list (อยากได้) · ขายแล้ว</li>
+      <li><b>กล่อง</b> มีกล่อง / ไม่มีกล่อง · <b>สภาพ</b> มือหนึ่ง / มือสอง (กดซ้ำ = ไม่ระบุ)</li>
+      <li><b>หมวดหมู่</b> ชนิดของเล่น เช่น หุ่นยนต์ · <b>ซีรีส์</b> แฟรนไชส์ เช่น Transformers</li>
+      <li><b>ชื่อสินค้า</b> ชื่อเต็มรวมชื่อตัวละคร/คลาส เช่น Masterpiece Optimus Prime</li>
+      <li><b>ยี่ห้อ</b> เช่น Takara Tomy · <b>เลขรุ่น</b> รหัสบนกล่อง เช่น MP-44 · <b>ปีที่ออก</b> ค.ศ.</li>
+      <li><b>วันที่ซื้อ / วันที่ขาย</b> เลือก ปี → เดือน → วัน หยุดขั้นไหนก็ได้ (ใส่แค่ปี หรือปี+เดือนก็ได้) ปุ่ม "วันนี้" ใส่วันปัจจุบัน</li>
+      <li><b>ที่เก็บ</b> ห้อง/โซน · ตู้ · ชั้น (แสดงเฉพาะสถานะมีในคลัง)</li>
+      <li>ช่องที่มีรายการ (หมวด ซีรีส์ ยี่ห้อ ที่เก็บ) พิมพ์ครั้งแรกแล้วครั้งต่อไปเลือกจากรายการได้</li>
+    </ul>
+    <p>แก้ไข: เปิดของชิ้นนั้น → ✏️ แก้ไข · ลบ: ปุ่ม 🗑 ล่างสุดของหน้ารายละเอียด (กู้คืนไม่ได้)</p>`],
+  ["📦 กล่องสินค้า", `
+    <p>เมื่อเลือก <b>มีกล่อง</b> จะมีส่วน "ข้อมูลกล่อง" ให้ถ่ายรูปกล่อง และเลือกว่า</p>
+    <ul>
+      <li>☑️ <b>กล่องอยู่คู่กับตัวสินค้า</b> หรือ</li>
+      <li>เอาเครื่องหมายถูกออก = <b>แยกเก็บ</b> แล้วกรอกห้อง/ตู้/ชั้นของกล่อง</li>
+    </ul>
+    <p>กล่องมีรหัสของตัวเอง = รหัสสินค้า + <b>-B</b> เช่น OT-0001-B มี QR ของตัวเอง สแกนแล้วเปิดส่วนกล่องและบอกว่าตัวสินค้าอยู่ไหน ย้ายกล่องเมื่อไหร่ระบบบันทึกในประวัติ</p>`],
+  ["🔄 สถานะ ซื้อ-ขาย และประวัติ", `
+    <ul>
+      <li>ของ Wish list → ปุ่ม <b>✅ ซื้อแล้ว</b> เปลี่ยนเป็นมีในคลังและใส่วันที่ซื้อให้</li>
+      <li>ของในคลัง → ปุ่ม <b>💰 ขายแล้ว</b> กรอกราคาขาย ระบบคำนวณ <b>กำไร/ขาดทุน</b> ให้</li>
+      <li>ทุกการเพิ่ม/แก้/เปลี่ยนสถานะ/ย้ายกล่อง บันทึกใน <b>ประวัติ</b> พร้อมเวลาและผู้ทำ</li>
+    </ul>`],
+  ["🔍 ค้นหา กรอง และป้ายบนรูป", `
+    <p><b>ช่องค้นหา</b> ค้นจากรหัส ชื่อ ยี่ห้อ ซีรีส์ หมวดหมู่ เลขรุ่น และปี</p>
+    <p><b>ปุ่มสถานะ</b> ทั้งหมด / มีในคลัง / Wish list / ขายแล้ว (ตัวเลข = จำนวน)</p>
+    <p><b>ตัวกรอง ▾</b> หมวด · ซีรีส์ · ยี่ห้อ · ห้อง · ตู้ · ชั้น · กล่อง · สภาพ · เรียงลำดับ</p>
+    <p>เลือก <b>ซีรีส์</b> แล้วมีกล่องสรุป: มีแล้วกี่ตัว · Wish list · ขายแล้ว · มูลค่าในคลัง</p>
+    <p><b>ป้ายบนรูป</b> 📦 = กล่องอยู่ด้วยกัน · 📦↗ = กล่องแยกเก็บ · ไม่มีกล่อง · มือ1 / มือ2</p>`],
+  ["📍 ที่เก็บ (ห้อง / ตู้ / ชั้น)", `
+    <p>กรองตามห้อง/ตู้/ชั้น หรือสแกน QR ที่ติดตู้/ชั้น จะเห็น 2 กลุ่ม: <b>🧸 ของเล่นที่นี่</b> และ <b>📦 กล่องที่นี่</b> (กล่องที่แยกเก็บไว้ตรงนั้น) กด "ล้าง" เพื่อยกเลิกตัวกรองที่เก็บ</p>`],
+  ["📷 QR และการสแกน", `
+    <ul>
+      <li>QR มี 3 แบบ: <b>สินค้า</b> (OT-0001) · <b>กล่อง</b> (OT-0001-B) · <b>ตู้/ชั้น</b> (L001…)</li>
+      <li>สแกนด้วย <b>กล้องมือถือปกติ</b> → เปิดหน้านั้นทันที (ต้องล็อกอินไว้)</li>
+      <li>หรือกด <b>📷 สแกน</b> ในแอป (ครั้งแรกให้กด "อนุญาต" ใช้กล้อง) · พิมพ์รหัสเองได้ที่ช่องด้านล่าง</li>
+      <li>ดู QR ของแต่ละชิ้นได้ที่หน้ารายละเอียด</li>
+    </ul>`],
+  ["🏷️ พิมพ์ฉลาก", `
+    <ol>
+      <li>เลือกโหมด: <b>ของเล่น</b> / <b>กล่อง</b> / <b>ตู้ / ชั้น</b></li>
+      <li>เลือกขนาดฉลาก (มม.) ให้ตรงกับม้วนในเครื่องพิมพ์ หรือ "กำหนดเอง" — ระบบจำค่าไว้</li>
+      <li>ติ๊กเลือกรายการ (ตัวกรอง "ยังไม่พิมพ์" ช่วยไม่ให้พิมพ์ซ้ำ) หรือ "เลือกทั้งหมด"</li>
+      <li>📤 <b>ส่งไปแอปเครื่องพิมพ์</b> (แชร์รูปเข้าแอปของเครื่องพิมพ์ Bluetooth) · ⬇️ ดาวน์โหลดรูป · 🖨️ พิมพ์แผ่น A4</li>
+      <li>พิมพ์เสร็จกด <b>✅ บันทึกว่าพิมพ์แล้ว</b></li>
+    </ol>
+    <p class="muted">ในแอปเครื่องพิมพ์ให้พิมพ์จาก "รูปภาพ" และตั้งขนาดฉลากให้ตรงกับที่เลือก ไม่ต้องย่อ/ขยายรูป</p>`],
+  ["⚙️ ตั้งค่า", `
+    <ul>
+      <li><b>ตัวอักษรนำหน้ารหัส</b> (ค่าเริ่มต้น OT) มีผลกับของที่เพิ่มใหม่</li>
+      <li><b>Export CSV</b> ดาวน์โหลดข้อมูลทั้งหมดไว้สำรอง / เปิดใน Excel</li>
+      <li><b>🧪 ใส่ / 🧹 ลบข้อมูลตัวอย่าง</b> ลบเฉพาะข้อมูลตัวอย่าง ของจริงไม่หาย</li>
+      <li><b>รายการ</b> หมวดหมู่ ซีรีส์ ยี่ห้อ ห้อง ตู้ ชั้น เพิ่ม/ลบได้ (ลบจากรายการไม่ลบข้อมูลของเล่น)</li>
+    </ul>`],
+  ["❔ ปัญหาที่พบบ่อย", `
+    <ul>
+      <li><b>ล็อกอินไม่ได้</b> ต้องเป็น 1 ใน 2 อีเมลที่ตั้งไว้ · ถ้าป๊อปอัปถูกบล็อก ให้อนุญาตป๊อปอัปแล้วลองใหม่</li>
+      <li><b>กล้องไม่เปิด</b> ตั้งค่าเบราว์เซอร์ → สิทธิ์เว็บไซต์ → กล้อง → อนุญาต หรือพิมพ์รหัสแทน</li>
+      <li><b>ไม่เห็นของที่อีกคนเพิ่งเพิ่ม</b> ข้อมูลซิงก์อัตโนมัติ ถ้าเน็ตหลุด รอเน็ตกลับมาสักครู่</li>
+      <li><b>หน้าตาแอปไม่เปลี่ยนหลังอัปเดต</b> ⚙️ ตั้งค่า → เช็กอัปเดต หรือปัดปิดแอปแล้วเปิดใหม่</li>
+    </ul>`],
+];
+const CHANGELOG = [
+  ["1.9", "เพิ่มคู่มือการใช้งาน (หน้านี้) ปุ่ม ❓ มุมขวาบน"],
+  ["1.8", "ข้อมูลสินค้า: หมวดหมู่ / ซีรีส์ (แฟรนไชส์) / ชื่อ / ยี่ห้อ / เลขรุ่น · ตัดช่องประเภท · ค้นหาด้วยเลขรุ่น · กล่องสรุปซีรีส์"],
+  ["1.7", "แถบแจ้งเตือนอัปเดตแอป · เลขเวอร์ชันในหน้าตั้งค่า"],
+  ["1.6", "ช่อง สภาพ (มือหนึ่ง/มือสอง) · ตัดช่องซื้อจาก · วันที่ซื้อ/ขายแบบ ปี / ปี+เดือน / วันเต็ม"],
+  ["1.5", "กล่องสินค้า: ที่เก็บกล่อง รูปกล่อง QR กล่อง (-B) ฉลากกล่อง · ดูของ+กล่องตามที่เก็บ"],
+  ["1.4", "ช่องกล่อง (มี/ไม่มี) และ มือหนึ่ง/มือสอง"],
+  ["1.3", "QR สินค้า · ปุ่มสแกน · QR ตู้/ชั้น · หน้าพิมพ์ฉลาก"],
+  ["1.0", "เริ่มต้น: เพิ่ม/แก้/ลบ รูป สถานะ ประวัติ ที่เก็บ ค้นหา ตัวกรอง CSV"],
+];
+function renderHelp(fromLogin) {
+  document.querySelectorAll(".bottomnav a").forEach((a) => a.classList.remove("on"));
+  view().innerHTML = `
+    <div class="card">
+      <div class="row" style="margin-bottom:6px"><a href="${fromLogin ? "#" : "#/"}" id="helpBack" style="flex:none">← กลับ</a><span></span></div>
+      <h2>❓ คู่มือการใช้งาน ToyDex</h2>
+      <div class="muted small">เวอร์ชัน v${APP_VERSION} · แตะหัวข้อเพื่อเปิดอ่าน</div>
+    </div>
+    ${HELP.map(([t, body], i) => `<details class="card help" ${i === 0 ? "open" : ""}><summary><b>${t}</b></summary><div class="helpbody">${body}</div></details>`).join("")}
+    <details class="card help"><summary><b>🆕 มีอะไรใหม่</b></summary><div class="helpbody"><ul>
+      ${CHANGELOG.map(([v, t]) => `<li><b>v${v}</b> ${t}</li>`).join("")}</ul></div></details>`;
+  if (fromLogin) $("#helpBack").onclick = (e) => { e.preventDefault(); renderLogin(); };
+  window.scrollTo(0, 0);
+}
