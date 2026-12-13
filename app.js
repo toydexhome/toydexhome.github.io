@@ -9,7 +9,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const APP_VERSION = "2.4";
+const APP_VERSION = "2.5";
 const EDITORS = ["rerk.th@gmail.com", "sasiporn.yanil@gmail.com"];
 const CHUNK_SIZE = 1500;
 const STATUS = { owned: "มีในคลัง", wish: "Wish list", sold: "ขายแล้ว" };
@@ -51,7 +51,8 @@ function toast(msg, ms = 2200) {
   const t = $("#toast"); t.textContent = msg; t.classList.remove("hidden");
   clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.add("hidden"), ms);
 }
-const nameOf = (email) => (email || "").split("@")[0];
+const NICK = { "rerk.th@gmail.com": "ฤกษ์", "sasiporn.yanil@gmail.com": "โอ๊ต" };
+const nameOf = (email) => NICK[(email || "").toLowerCase()] || (email || "").split("@")[0];
 
 // ---------- auth ----------
 onAuthStateChanged(auth, async (u) => {
@@ -62,7 +63,7 @@ onAuthStateChanged(auth, async (u) => {
     await signOut(auth); return;
   }
   S.user = u;
-  $("#who").textContent = "👤 " + (u.email || "").split("@")[0];
+  $("#who").textContent = "👤 " + nameOf(u.email);
   $("#nav").classList.remove("hidden");
   startSync();
 });
@@ -1446,7 +1447,7 @@ setInterval(checkUpdate, 30 * 60 * 1000);
 // =================== help ===================
 const HELP = [
   ["🚀 เริ่มต้นใช้งาน", `
-    <p><b>ล็อกอิน</b> กด "ล็อกอินด้วย Google" ใช้ได้เฉพาะ 2 อีเมลที่ตั้งไว้ (rerk.th@gmail.com และ sasiporn.yanil@gmail.com) อีเมลอื่นเข้าไม่ได้</p>
+    <p><b>ล็อกอิน</b> กด "ล็อกอินด้วย Google" ใช้ได้เฉพาะ 2 อีเมลที่ตั้งไว้ (rerk.th@gmail.com และ sasiporn.yanil@gmail.com) อีเมลอื่นเข้าไม่ได้ · มุมขวาบนแสดงชื่อเล่นของคนที่ล็อกอิน (👤 ฤกษ์ / 👤 โอ๊ต) และประวัติแต่ละชิ้นก็บอกชื่อเล่นว่าใครทำ</p>
     <p><b>ติดตั้งเป็นแอป</b> เปิดเว็บใน Chrome → เมนู ⋮ → <i>เพิ่มลงในหน้าจอหลัก</i> / iPhone: Safari → ปุ่มแชร์ → <i>เพิ่มไปยังหน้าจอโฮม</i></p>
     <p><b>เมนูด้านล่าง</b> 📦 รายการ · 📷 สแกน · ＋ เพิ่ม · 🏷️ ฉลาก · ⚙️ ตั้งค่า · ปุ่ม ❓ มุมขวาบนเปิดคู่มือนี้</p>
     <p><b>อัปเดตแอป</b> เมื่อมีเวอร์ชันใหม่จะมีแถบเขียว "🔄 มีเวอร์ชันใหม่" ด้านบน แตะเพื่ออัปเดต · เช็กเองได้ที่ ⚙️ ตั้งค่า → เช็กอัปเดต</p>`],
@@ -1532,6 +1533,7 @@ const HELP = [
     </ul>`],
 ];
 const CHANGELOG = [
+  ["2.5", "แสดงชื่อเล่นแทนอีเมล (ฤกษ์ / โอ๊ต) ทั้งหัวแอปและประวัติ · หัวแอปไม่ล้นจอแคบ"],
   ["2.4", "ข้อความใต้ชื่อแอป: แอปที่สร้างด้วยความรักภรรยา ❤"],
   ["2.3", "หัวแอปใหม่: ไอคอนแอปหน้าชื่อ ToyDex · แสดงชื่อผู้ใช้แบบสั้น · ปุ่ม ? ชิดขวาสุด"],
   ["2.2", "ป้ายเตือนเมื่อแก้ไขข้อมูลตัวอย่าง · ปุ่มรีเซ็ตตัวนับรหัส (เฉพาะตอนยังไม่มีของจริง)"],
