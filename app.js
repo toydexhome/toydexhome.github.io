@@ -9,7 +9,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const APP_VERSION = "2.9";
+const APP_VERSION = "3.0";
 const EDITORS = ["rerk.th@gmail.com", "sasiporn.yanil@gmail.com"];
 const CHUNK_SIZE = 1500;
 const STATUS = { owned: "มีในคลัง", wish: "Wish list", sold: "ขายแล้ว" };
@@ -1178,17 +1178,50 @@ async function renderScan() {
   view().innerHTML = `
     <div class="card">
       <h2>สแกน QR</h2>
-      <div class="scanwrap"><video id="vid" playsinline muted></video><div class="aim"></div></div>
-      <p class="muted small" id="scanMsg">เล็งกล้องไปที่ฉลาก QR</p>
+      <div class="scanwrap" id="scanWrap"><video id="vid" playsinline muted></video><div class="aim"></div><div class="focusring hidden" id="fring"></div>
+        <button class="camtorch hidden" id="torch" aria-label="ไฟฉาย">🔦</button></div>
+      <div class="zoomrow hidden" id="zoomRow"><span>🔍</span><input type="range" id="zoom" min="1" max="4" step="0.1" value="2"><b id="zoomVal">2.0×</b></div>
+      <p class="muted small" id="scanMsg">เล็งกล้องไปที่ฉลาก QR · ฉลากเล็กให้ถือห่าง 15–20 ซม. แล้วใช้ซูม · แตะภาพเพื่อโฟกัส</p>
       <div class="row"><input id="codeIn" placeholder="หรือพิมพ์รหัส เช่น OT-0001" autocapitalize="characters"><button class="btn pri" style="flex:none" id="goCode">ไป</button></div>
     </div>`;
   $("#goCode").onclick = () => { const v = $("#codeIn").value.trim(); if (v) location.hash = "#/c/" + v.toUpperCase(); };
   $("#codeIn").onkeydown = (e) => e.key === "Enter" && $("#goCode").click();
   try {
-    scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 1280 } }, audio: false });
+    scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
   } catch (e) { $("#scanMsg").textContent = "เปิดกล้องไม่ได้ กรุณาอนุญาตให้ใช้กล้อง หรือพิมพ์รหัสด้านล่าง"; return; }
   if (!location.hash.startsWith("#/scan")) { stopScan(); return; }
   const v = $("#vid"); v.srcObject = scanStream; await v.play().catch(() => { });
+
+  // ---- camera controls: continuous focus, tap-to-focus, zoom, torch ----
+  const track = scanStream.getVideoTracks()[0];
+  const caps = (track.getCapabilities && track.getCapabilities()) || {};
+  const apply = (c) => track.applyConstraints({ advanced: [c] }).catch(() => { });
+  const focusModes = caps.focusMode || [];
+  if (focusModes.includes("continuous")) await apply({ focusMode: "continuous" });
+  const hwZoom = caps.zoom && caps.zoom.max > 1;
+  const zMax = hwZoom ? Math.min(4, caps.zoom.max) : 4, zMin = hwZoom ? Math.max(1, caps.zoom.min || 1) : 1;
+  let zoom = Math.min(zMax, lsGet("toydex.zoom", 2));
+  const zr = $("#zoom"); zr.min = zMin; zr.max = zMax; zr.value = zoom; $("#zoomRow").classList.remove("hidden");
+  const setZoom = (z) => {
+    zoom = +z; $("#zoomVal").textContent = zoom.toFixed(1) + "×"; lsSet("toydex.zoom", zoom);
+    if (hwZoom) apply({ zoom }); else v.style.transform = `scale(${zoom})`;
+  };
+  zr.oninput = (e) => setZoom(e.target.value); setZoom(zoom);
+  if (caps.torch) {
+    let on = false; const tb = $("#torch"); tb.classList.remove("hidden");
+    tb.onclick = (e) => { e.stopPropagation(); on = !on; apply({ torch: on }); tb.classList.toggle("on", on); };
+  }
+  $("#scanWrap").onclick = (e) => {
+    const r = e.currentTarget.getBoundingClientRect(), px = (e.clientX - r.left) / r.width, py = (e.clientY - r.top) / r.height;
+    const ring = $("#fring"); ring.style.left = px * 100 + "%"; ring.style.top = py * 100 + "%";
+    ring.classList.remove("hidden"); ring.classList.remove("go"); void ring.offsetWidth; ring.classList.add("go");
+    if (focusModes.includes("single-shot") || focusModes.includes("continuous")) {
+      const c = { pointsOfInterest: [{ x: px, y: py }] };
+      if (focusModes.includes("single-shot")) c.focusMode = "single-shot";
+      apply(c).then(() => focusModes.includes("continuous") && setTimeout(() => apply({ focusMode: "continuous" }), 1500));
+    }
+  };
+
   let detector = null;
   try { if ("BarcodeDetector" in window && (await BarcodeDetector.getSupportedFormats()).includes("qr_code")) detector = new BarcodeDetector({ formats: ["qr_code"] }); } catch { }
   if (!detector) { try { await loadJsQR(); } catch { $("#scanMsg").textContent = "โหลดตัวอ่าน QR ไม่ได้"; return; } }
@@ -1200,13 +1233,12 @@ async function renderScan() {
     if (busy || t - last < 180 || v.readyState < 2) return;
     busy = true; last = t;
     try {
+      // decode the centre square; with digital zoom crop tighter so small QR gets more pixels
+      const full = Math.min(v.videoWidth, v.videoHeight), s = Math.round(hwZoom ? full : full / zoom), d = Math.min(detector ? 1080 : 800, s);
+      cv.width = cv.height = d; cx.drawImage(v, (v.videoWidth - s) / 2, (v.videoHeight - s) / 2, s, s, 0, 0, d, d);
       let text = null;
-      if (detector) { const r = await detector.detect(v); text = r[0]?.rawValue; }
-      else {
-        const s = Math.min(v.videoWidth, v.videoHeight), d = Math.min(640, s);
-        cv.width = cv.height = d; cx.drawImage(v, (v.videoWidth - s) / 2, (v.videoHeight - s) / 2, s, s, 0, 0, d, d);
-        const img = cx.getImageData(0, 0, d, d); text = window.jsQR(img.data, d, d, { inversionAttempts: "dontInvert" })?.data;
-      }
+      if (detector) { const r = await detector.detect(cv); text = r[0]?.rawValue; }
+      else { const img = cx.getImageData(0, 0, d, d); text = window.jsQR(img.data, d, d, { inversionAttempts: "dontInvert" })?.data; }
       if (text) { if (handleScan(text)) { stopScan(); return; } }
     } catch { }
     busy = false;
@@ -1647,6 +1679,8 @@ const HELP = [
       <li>QR มี 3 แบบ: <b>สินค้า</b> (OT-0001) · <b>กล่อง</b> (OT-0001-B) · <b>ตู้/ชั้น</b> (L001…)</li>
       <li>สแกนด้วย <b>กล้องมือถือปกติ</b> → เปิดหน้านั้นทันที (ต้องล็อกอินไว้)</li>
       <li>หรือกด <b>📷 สแกน</b> ในแอป (ครั้งแรกให้กด "อนุญาต" ใช้กล้อง) · พิมพ์รหัสเองได้ที่ช่องด้านล่าง</li>
+      <li><b>ฉลากเล็ก (D11 12 มม.)</b> อย่าถือใกล้เกินไป กล้องจะโฟกัสไม่ได้ — ถือห่าง <b>15–20 ซม.</b> แล้วใช้แถบ <b>🔍 ซูม</b> (เริ่มต้น 2×, ปรับ 1–4× ระบบจำค่าไว้)</li>
+      <li>กล้องโฟกัสอัตโนมัติต่อเนื่อง · <b>แตะที่ภาพ</b> เพื่อสั่งโฟกัสใหม่ตรงจุดนั้น · ปุ่ม <b>🔦</b> เปิดไฟฉาย (แสดงเมื่อกล้องรองรับ)</li>
       <li>ดู QR ของแต่ละชิ้นได้ที่หน้ารายละเอียด</li>
     </ul>`],
   ["🏷️ พิมพ์ฉลาก", `
@@ -1689,6 +1723,7 @@ const HELP = [
     </ul>`],
 ];
 const CHANGELOG = [
+  ["3.0", "หน้าสแกน: โฟกัสอัตโนมัติต่อเนื่อง · แตะภาพเพื่อโฟกัส · ซูม 1–4× (เริ่ม 2×) · ปุ่มไฟฉาย · กล้องละเอียด 1920 อ่าน QR ฉลากเล็ก D11 ได้ดีขึ้น"],
   ["2.9", "พิมพ์ตรงด้วย Niimbot D11 ผ่านบลูทูธ (Chrome Android) พร้อมแถบสถานะเครื่องพิมพ์ แบต/ม้วน/ฝา/ความคืบหน้า · ขนาดฉลาก D11 12×40 และ 12×30 · บันทึกว่าพิมพ์แล้วอัตโนมัติ"],
   ["2.8", "แสดงมูลค่าประเมินในการ์ดรายการแต่ละชิ้น (ใต้ราคา)"],
   ["2.7", "ข้อมูลตัวอย่างเป็นของเล่นหลากชนิด (ตุ๊กตา ตุ๊กตาหมี หุ่นยนต์ ฟิกเกอร์ ตัวต่อ เครื่องบิน) · มีรูปวาดตุ๊กตาและตุ๊กตาหมี · ใส่มูลค่าประเมินให้ข้อมูลตัวอย่าง"],
