@@ -9,7 +9,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const APP_VERSION = "4.0";
+const APP_VERSION = "4.1";
 const EDITORS = ["rerk.th@gmail.com", "sasiporn.yanil@gmail.com"];
 const CHUNK_SIZE = 1500;
 const STATUS = { owned: "มีในคลัง", wish: "Wish list", sold: "ขายแล้ว" };
@@ -295,7 +295,7 @@ function tileHtml(s) {
         <div class="code">${esc(s.c)}</div>
         <div class="name">${esc(s.n)}</div>
         <div class="sub">${esc([s.br, s.yr].filter(Boolean).join(" · ") || "-")}</div>
-        <div class="sub">${s.st === "owned" ? esc(itemPlaceText(s)) : money(s.st === "sold" ? s.sp : s.pr)}</div>
+        <div class="sub">${s.st === "owned" ? esc(itemPlaceText(s)) : money(s.pr)}</div>
         ${s.val != null ? `<div class="sub">มูลค่าประเมิน ${money(s.val)}</div>` : ""}
       </div>
     </a>`;
@@ -537,7 +537,6 @@ async function renderDetail(id, focusBox) {
   const plLink = (code, sh) => `<a href="#/p/${esc(code)}">${esc(placeLabel(code, sh))}</a>`;
   const bLocHtml = it.boxWith === false ? (it.boxPlace ? plLink(it.boxPlace, it.boxPlaceShelf) : "ยังไม่ระบุ") : "อยู่คู่กับตัวสินค้า";
   const locHtml = it.place ? plLink(it.place, it.placeShelf) : "📍 ยังไม่ระบุ";
-  const profit = it.status === "sold" && it.soldPrice != null && it.price != null ? it.soldPrice - it.price : null;
   const row = (k, v) => (v == null || v === "" ? "" : `<dt>${k}</dt><dd>${v}</dd>`);
   view().innerHTML = `
     <div class="card">
@@ -556,8 +555,7 @@ async function renderDetail(id, focusBox) {
         ${row(it.status === "wish" ? "ราคาที่ตั้งใจ" : "ราคาซื้อ", it.price != null ? money(it.price) : "")}
         ${row("วันที่ซื้อ", esc(fmtPDate(it.buyDate)))}
         ${row("มูลค่าประเมิน", it.value != null ? money(it.value) : "")}
-        ${it.status === "sold" ? row("วันที่ขาย", esc(fmtPDate(it.soldDate))) + row("ราคาขาย", it.soldPrice != null ? money(it.soldPrice) : "") +
-          row("ขายให้/ช่องทาง", esc(it.soldTo)) + row("กำไร/ขาดทุน", profit != null ? `<b style="color:${profit >= 0 ? "var(--own)" : "var(--sold)"}">${profit >= 0 ? "+" : ""}${money(profit)}</b>` : "") : ""}
+        ${it.status === "sold" ? row("วันที่ขาย", esc(fmtPDate(it.soldDate))) + row("ขายให้/ช่องทาง", esc(it.soldTo)) : ""}
         ${row("หมายเหตุ", esc(it.notes).replace(/\n/g, "<br>"))}
       </dl>
       <div class="row wrap" style="margin-top:14px">
@@ -737,9 +735,6 @@ async function renderForm(id) {
       <div id="soldBox">
         <h3>การขาย</h3>
         <label>วันที่ขาย <span class="muted">(ใส่แค่ปี หรือปี+เดือนก็ได้)</span></label>${pdateField("soldDate", it.soldDate)}
-        <div class="row">
-          <div><label>ราคาขาย (บาท)</label><input id="soldPrice" type="number" inputmode="decimal" value="${v("soldPrice")}"></div>
-        </div>
         <label>ขายให้ / ช่องทาง</label><input id="soldTo" value="${v("soldTo")}">
       </div>
 
@@ -820,7 +815,7 @@ async function renderForm(id) {
       category: g("category"), brand: g("brand"), series: g("series"), model: g("model"),
       year: num(g("year")), price: num(g("price")), value: num(g("value")),
       buyDate: status === "wish" ? "" : readPdate("buyDate"),
-      soldDate: status === "sold" ? readPdate("soldDate") : "", soldPrice: status === "sold" ? num(g("soldPrice")) : null, soldTo: status === "sold" ? g("soldTo") : "",
+      soldDate: status === "sold" ? readPdate("soldDate") : "", soldTo: status === "sold" ? g("soldTo") : "",
       place: status === "owned" ? rpp("pl").place : "", placeShelf: status === "owned" ? rpp("pl").shelf : null,
       notes: g("notes"), demo: !!it.demo,
     };
@@ -845,7 +840,7 @@ function summaryOf(d, code, seq, ch, pv, bpv, oc) {
     bx: d.box || null, hd: d.hand || null,
     bw: d.box === "yes" ? (d.boxWith === false ? 0 : 1) : null,
     bpl: d.box === "yes" && d.boxWith === false ? d.boxPlace || null : null, bps: d.box === "yes" && d.boxWith === false ? d.boxPlaceShelf || null : null, bpv: d.box === "yes" ? bpv || 0 : 0, cat: d.category || null, br: d.brand || null, ser: d.series || null, mn: d.model || null,
-    yr: d.year ?? null, pr: d.price ?? null, val: d.value ?? null, sp: d.soldPrice ?? null,
+    yr: d.year ?? null, pr: d.price ?? null, val: d.value ?? null,
     pl: d.status === "owned" ? d.place || null : null, ps: d.status === "owned" ? d.placeShelf || null : null, pv: pv || 0, u: Date.now(), dm: d.demo ? 1 : 0,
   };
 }
@@ -1331,7 +1326,7 @@ async function seedDemo() {
       const d = {
         name, status, category: X(category), model, brand: X(brand), series: X(series), year, price, value: Math.round(price * 1.25),
         buyDate: status === "wish" ? "" : (i % 3 === 0 ? `${year}` : i % 3 === 1 ? `${year}-0${(i % 9) + 1}` : `${year}-0${(i % 9) + 1}-15`),
-        soldDate: status === "sold" ? "2026-11-20" : "", soldPrice: status === "sold" ? Math.round(price * 1.6) : null, soldTo: status === "sold" ? "ขายออนไลน์ (ตัวอย่าง)" : "",
+        soldDate: status === "sold" ? "2026-11-20" : "", soldTo: status === "sold" ? "ขายออนไลน์ (ตัวอย่าง)" : "",
         place: status === "owned" ? pl : "", placeShelf: status === "owned" ? plSh : null,
         notes: "ข้อมูลตัวอย่าง", demo: true,
         box: boxYes ? "yes" : "no", hand: status === "sold" || i % 4 === 0 ? "used" : "new",
@@ -1397,7 +1392,7 @@ async function unseedDemo() {
 
 function exportCsv() {
   const cols = [["c", "รหัส"], ["n", "ชื่อ"], ["st", "สถานะ"], ["cat", "หมวดหมู่"], ["ser", "ซีรีส์"], ["br", "ยี่ห้อ"], ["mn", "เลขรุ่น"],
-    ["yr", "ปีที่ออก"], ["bx", "กล่อง"], ["bloc", "ที่เก็บกล่อง"], ["hd", "สภาพ"], ["pr", "ราคาซื้อ/ตั้งใจ"], ["val", "มูลค่าประเมิน"], ["sp", "ราคาขาย"], ["ploc", "ที่เก็บ"]];
+    ["yr", "ปีที่ออก"], ["bx", "กล่อง"], ["bloc", "ที่เก็บกล่อง"], ["hd", "สภาพ"], ["pr", "ราคาซื้อ/ตั้งใจ"], ["val", "มูลค่าประเมิน"], ["ploc", "ที่เก็บ"]];
   const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
   const rows = [...S.items.values()].sort((a, b) => a.seq - b.seq)
     .map((s) => cols.map(([k]) => q(k === "st" ? STATUS[s.st] : k === "bx" ? BOX[s.bx] : k === "bloc" ? (s.bx === "yes" ? boxLoc(s) : "") : k === "ploc" ? (s.pl ? placeLabel(s.pl, s.ps) : "") : k === "hd" ? HAND[s.hd] : s[k])).join(","));
@@ -2029,7 +2024,7 @@ const HELP = [
   ["🔄 สถานะ ซื้อ-ขาย และประวัติ", `
     <ul>
       <li>ของ Wish list → ปุ่ม <b>✅ ซื้อแล้ว</b> เปลี่ยนเป็นมีในคลังและใส่วันที่ซื้อให้</li>
-      <li>ของในคลัง → ปุ่ม <b>💰 ขายแล้ว</b> กรอกราคาขาย ระบบคำนวณ <b>กำไร/ขาดทุน</b> ให้</li>
+      <li>ของในคลัง → ปุ่ม <b>💰 ขายแล้ว</b> ใส่วันที่ขายและช่องทาง (ไม่เก็บราคาขาย ใช้ <b>มูลค่าประเมิน</b> เป็นตัวเลขหลัก)</li>
       <li>ทุกการเพิ่ม/แก้/เปลี่ยนสถานะ/ย้ายกล่อง บันทึกใน <b>ประวัติ</b> พร้อมเวลาและผู้ทำ</li>
     </ul>`],
   ["🔍 ค้นหา กรอง และป้ายบนรูป", `
@@ -2115,6 +2110,7 @@ const HELP = [
     </ul>`],
 ];
 const CHANGELOG = [
+  ["4.1", "ตัดราคาขายและกำไร/ขาดทุนออก เหลือมูลค่าประเมินเป็นตัวเลขหลัก"],
   ["4.0", "ที่เก็บแบบใหม่: ตู้ · กล่องโชว์ · ลัง (ลังเขียนได้ว่าวางอยู่ที่ไหน) แต่ละใบมี QR · หน้าที่เก็บแยกตามชั้น + 📥 เก็บของเข้าที่นี้ (สแกนต่อเนื่อง) · ฟอร์มเลือก/สแกนที่เก็บของตัวของเล่นและกล่อง · จัดการที่เก็บในตั้งค่า · ฉลากที่เก็บ · เลิกใช้ ห้อง/ตู้/ชั้น แบบพิมพ์เอง"],
   ["3.3", "เพิ่มตัวคุมแคช (service worker): เปิดแอปจากไอคอนได้เวอร์ชันล่าสุดเสมอ ไม่เด้งกลับเวอร์ชันเก่า · ไม่มีเน็ตยังเปิดหน้าล่าสุดได้"],
   ["3.2", "แก้อัปเดตแล้วปิด-เปิดแอปใหม่กลับเป็นเวอร์ชันเก่า: ล้างแคชหน้าแอปตอนพบเวอร์ชันใหม่และตอนแตะอัปเดต"],
