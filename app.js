@@ -9,7 +9,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const APP_VERSION = "3.3";
+const APP_VERSION = "4.0";
 const EDITORS = ["rerk.th@gmail.com", "sasiporn.yanil@gmail.com"];
 const CHUNK_SIZE = 1500;
 const STATUS = { owned: "มีในคลัง", wish: "Wish list", sold: "ขายแล้ว" };
@@ -17,8 +17,10 @@ const BOX = { yes: "มีกล่อง", no: "ไม่มีกล่อง"
 const HAND = { new: "มือหนึ่ง", used: "มือสอง" };
 const LIST_KEYS = {
   categories: "หมวดหมู่", series: "ซีรีส์", brands: "ยี่ห้อ",
-  rooms: "ห้อง/โซน", cabinets: "ตู้", shelves: "ชั้น"
 };
+// storage places: ตู้ / กล่องโชว์ (fixed, may have shelves) and ลัง (movable crate with a "where it sits" note)
+const PTYPE = { cab: { p: "C", t: "ตู้", i: "🗄" }, show: { p: "S", t: "กล่องโชว์", i: "🪟" }, crate: { p: "K", t: "ลัง", i: "🧺" } };
+const PTYPE_BY_PFX = { C: "cab", S: "show", K: "crate" };
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -32,10 +34,10 @@ try {
 // ---------- state ----------
 const S = {
   user: null,
-  lists: { categories: [], types: [], brands: [], series: [], rooms: [], cabinets: [], shelves: [], seriesTotal: {}, prefix: "OT" },
+  lists: { categories: [], types: [], brands: [], series: [], seriesTotal: {}, prefix: "OT", places: {}, placeNext: {} },
   items: new Map(),           // id -> summary
   ready: false,
-  f: { q: "", status: "all", cat: "", br: "", ser: "", rm: "", cb: "", sh: "", bx: "", hd: "", sort: "new" },
+  f: { q: "", status: "all", cat: "", br: "", ser: "", pl: "", ps: "", bx: "", hd: "", sort: "new" },
   unsub: [],
 };
 const thumbCache = new Map(); // id -> {v, d}
@@ -95,8 +97,8 @@ function startSync() {
     S.lists.seriesTotal = d.seriesTotal || {};
     S.lists.prefix = d.prefix || "OT";
     S.lists.seriesCodes = d.seriesCodes || {};
-    S.lists.locCodes = d.locCodes || {}; S.lists.locNext = d.locNext || 1;
-    if (S.ready && onListOrSettings()) route();
+    S.lists.places = d.places || {}; S.lists.placeNext = d.placeNext || {};
+    if (S.ready && onListOrSettings() && !document.activeElement?.closest?.("#places")) route();
   }, (e) => toast("โหลดรายการตั้งค่าไม่ได้: " + e.code)));
 
   S.unsub.push(onSnapshot(collection(db, "index"), (snap) => {
@@ -119,7 +121,7 @@ window.addEventListener("hashchange", () => {
 });
 function route() {
   const h = location.hash || "#/";
-  const [, p1, p2] = h.split("/");
+  const [, p1raw, p2] = h.split("/"), p1 = (p1raw || "").split(/[?#]/)[0];
   document.querySelectorAll(".bottomnav a").forEach((a) => a.classList.remove("on"));
   const on = (t) => document.querySelector(`.bottomnav a[data-tab=${t}]`)?.classList.add("on");
   window.scrollTo(0, 0);
@@ -127,13 +129,8 @@ function route() {
   if ((p1 === "c" || p1 === "b") && p2) { let code = decodeURIComponent(p2).toUpperCase(); let isBox = p1 === "b" || /-B$/.test(code); if (/-B$/.test(code)) code = code.slice(0, -2);
     const it = [...S.items.values()].find((x) => (x.c || "").toUpperCase() === code) || [...S.items.values()].find((x) => (x.oc || []).includes(code));
     if (it) location.replace("#/item/" + it.id + (isBox ? "/box" : "")); else view().innerHTML = `<div class="center">ไม่พบรหัส ${esc(code)}<br><a href="#/">กลับหน้ารายการ</a></div>`; return; }
-  if (p1 === "l" && p2) { const code = decodeURIComponent(p2).toUpperCase(); const key = Object.keys(S.lists.locCodes || {}).find((k) => S.lists.locCodes[k] === code);
-    if (!key) { view().innerHTML = `<div class="center">ไม่พบที่เก็บรหัส ${esc(code)}<br><a href="#/">กลับหน้ารายการ</a></div>`; return; }
-    const [r, c, sh] = key.split("|"); Object.assign(S.f, { q: "", status: "all", cat: "", br: "", ser: "", bx: "", hd: "", rm: r, cb: c, sh });
-    S._showF = true; location.replace("#/"); return; }
-  if (p1 === "loc") { const parts = h.split("/").slice(2).map((x) => { const d = decodeURIComponent(x || ""); return d === "-" ? "" : d; });
-    Object.assign(S.f, { q: "", status: "all", cat: "", br: "", ser: "", bx: "", hd: "", rm: parts[0] || "", cb: parts[1] || "", sh: parts[2] || "" });
-    S._showF = true; location.replace("#/"); return; }
+  if (p1 === "p" && p2) { on("list"); renderPlace(decodeURIComponent(p2).toUpperCase().split("?")[0]); return; }
+  if (p1 === "l" || p1 === "loc") { location.replace("#/"); return; } // old location QR (before v4.0)
   if (p1 === "scan") { on("scan"); renderScan(); return; }
   if (p1 === "help") { renderHelp(); return; }
   if (p1 && p1.startsWith("labels")) { on("labels"); renderLabels(); return; }
@@ -150,10 +147,11 @@ function filtered() {
   let arr = [...S.items.values()].filter((s) => {
     if (f.status !== "all" && s.st !== f.status) return false;
     for (const k of ["cat", "br", "ser"]) if (f[k] && s[k] !== f[k]) return false;
-    if ((f.rm || f.cb || f.sh) && !itemAt(s) && !boxAt(s)) return false;
+    if (f.pl === "-") { if (s.st !== "owned" || s.pl) return false; }
+    else if (f.pl && !itemIn(s) && !boxIn(s)) return false;
     for (const k of ["bx", "hd"]) if (f[k] && (f[k] === "none" ? !!s[k] : s[k] !== f[k])) return false;
     if (q) {
-      const hay = [s.c, s.n, s.br, s.ser, s.cat, s.mn, s.yr].join(" ").toLowerCase();
+      const hay = [s.c, s.n, s.br, s.ser, s.cat, s.mn, s.yr, placeHay(s.pl), s.bw === 0 ? placeHay(s.bpl) : ""].join(" ").toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -170,7 +168,7 @@ function filtered() {
 
 function opts(key, sel, label) {
   return `<select data-f="${key}"><option value="">${label}: ทั้งหมด</option>` +
-    (S.lists[{ cat: "categories", br: "brands", ser: "series", rm: "rooms", cb: "cabinets", sh: "shelves" }[key]] || [])
+    (S.lists[{ cat: "categories", br: "brands", ser: "series" }[key]] || [])
       .map((v) => `<option ${v === sel ? "selected" : ""}>${esc(v)}</option>`).join("") + `</select>`;
 }
 
@@ -190,8 +188,8 @@ function renderList(keepScroll) {
       <div class="filters ${S._showF ? "" : "hidden"}" id="filters">
         ${opts("cat", f.cat, "หมวด")}${opts("ser", f.ser, "ซีรีส์")}
         ${opts("br", f.br, "ยี่ห้อ")}
-        ${opts("rm", f.rm, "ห้อง")}${opts("cb", f.cb, "ตู้")}
-        ${opts("sh", f.sh, "ชั้น")}
+        <select data-f="pl"><option value="">ที่เก็บ: ทั้งหมด</option><option value="-" ${f.pl === "-" ? "selected" : ""}>ยังไม่ระบุที่เก็บ</option>${placeCodes().map((c) => `<option value="${c}" ${f.pl === c ? "selected" : ""}>${esc(placeIcon(c) + " " + placeName(c))}</option>`).join("")}</select>
+        ${f.pl && (placeOf(f.pl)?.sh || 0) > 0 ? `<select data-f="ps"><option value="">ทุกชั้น</option>${Array.from({ length: placeOf(f.pl).sh }, (_, i) => `<option value="${i + 1}" ${String(f.ps) === String(i + 1) ? "selected" : ""}>ชั้น ${i + 1}</option>`).join("")}</select>` : ""}
         <select data-f="bx"><option value="">กล่อง: ทั้งหมด</option>${[...Object.entries(BOX), ["none", "ไม่ระบุ"]].map(([v, t]) => `<option value="${v}" ${f.bx === v ? "selected" : ""}>${t}</option>`).join("")}</select>
         <select data-f="hd"><option value="">สภาพ: ทั้งหมด</option>${[...Object.entries(HAND), ["none", "ไม่ระบุ"]].map(([v, t]) => `<option value="${v}" ${f.hd === v ? "selected" : ""}>${t}</option>`).join("")}</select>
         <select data-f="sort">
@@ -200,22 +198,88 @@ function renderList(keepScroll) {
         </select>
       </div>
     </div>
-    ${f.rm || f.cb || f.sh ? `<div class="banner"><span>📍 ${esc([f.rm, f.cb, f.sh].filter(Boolean).join(" / "))}</span><button class="btn" style="flex:none;padding:6px 10px" id="clrLoc">ล้าง</button></div>` : ""}
+    ${f.pl ? `<div class="banner"><span>${f.pl === "-" ? "📍 ยังไม่ระบุที่เก็บ" : esc(placeLabel(f.pl, f.ps))}</span>${f.pl !== "-" ? `<a class="btn" style="flex:none;padding:6px 10px" href="#/p/${f.pl}">เปิดหน้าที่เก็บ</a>` : ""}<button class="btn" style="flex:none;padding:6px 10px" id="clrLoc">ล้าง</button></div>` : ""}
     <div id="seriesBox"></div>
     <div class="stats" id="stats"></div>
     <div class="grid" id="grid"></div>`;
   $("#q").oninput = (e) => { f.q = e.target.value; drawGrid(); };
   view().querySelectorAll("[data-st]").forEach((b) => (b.onclick = () => { f.status = b.dataset.st; renderList(); }));
-  $("#clrLoc") && ($("#clrLoc").onclick = () => { f.rm = f.cb = f.sh = ""; renderList(); });
+  $("#clrLoc") && ($("#clrLoc").onclick = () => { f.pl = f.ps = ""; renderList(); });
   $("#more").onclick = () => { S._showF = !S._showF; $("#filters").classList.toggle("hidden"); };
-  view().querySelectorAll("select[data-f]").forEach((s) => (s.onchange = () => { f[s.dataset.f] = s.value; drawGrid(); }));
+  view().querySelectorAll("select[data-f]").forEach((s) => (s.onchange = () => { f[s.dataset.f] = s.value; if (s.dataset.f === "pl") { f.ps = ""; renderList(); } else drawGrid(); }));
   drawGrid();
   if (keepScroll) window.scrollTo(0, y);
 }
 
-const itemAt = (s, f = S.f) => (!f.rm || s.rm === f.rm) && (!f.cb || s.cb === f.cb) && (!f.sh || s.sh === f.sh);
-const boxAt = (s, f = S.f) => s.bx === "yes" && s.bw === 0 && (!f.rm || s.brm === f.rm) && (!f.cb || s.bcb === f.cb) && (!f.sh || s.bsh === f.sh);
-const boxLoc = (s) => (s.bw === 0 ? [s.brm, s.bcb, s.bsh].filter(Boolean).join(" / ") || "ยังไม่ระบุที่เก็บกล่อง" : "อยู่คู่กับตัวสินค้า");
+// ---------- places (ที่เก็บ) ----------
+const placeOf = (code) => (code ? (S.lists.places || {})[code] : null);
+const placeType = (code) => placeOf(code)?.t || PTYPE_BY_PFX[(code || "")[0]];
+const placeIcon = (code) => PTYPE[placeType(code)]?.i || "📍";
+// "ตู้ 1 · ตู้กระจก"
+function placeName(code) {
+  if (!code) return "";
+  const p = placeOf(code), T = PTYPE[placeType(code)];
+  return `${T ? T.t : "ที่เก็บ"} ${parseInt(code.slice(1), 10) || code}${p?.name ? " · " + p.name : ""}`;
+}
+// "🗄 ตู้ 1 · ตู้กระจก ชั้น 2" / "🧺 ลัง 5 (ใต้เตียง)"
+function placeLabel(code, shelf, withNote = true) {
+  if (!code) return "";
+  const p = placeOf(code);
+  return `${placeIcon(code)} ${placeName(code)}${shelf ? " ชั้น " + shelf : ""}${withNote && p?.note ? ` (${p.note})` : ""}`;
+}
+const placeHay = (code) => (code ? placeName(code) + " " + code + " " + (placeOf(code)?.note || "") : "");
+const placeCodes = (t) => Object.keys(S.lists.places || {}).filter((c) => !t || placeType(c) === t).sort((a, b) => a[0] === b[0] ? parseInt(a.slice(1)) - parseInt(b.slice(1)) : "CSK".indexOf(a[0]) - "CSK".indexOf(b[0]));
+const itemIn = (s, f = S.f) => !!f.pl && s.pl === f.pl && (!f.ps || String(s.ps) === String(f.ps));
+const boxIn = (s, f = S.f) => s.bx === "yes" && s.bw === 0 && !!f.pl && s.bpl === f.pl && (!f.ps || String(s.bps) === String(f.ps));
+const itemPlaceText = (s) => (s.pl ? placeLabel(s.pl, s.ps) : "📍 ยังไม่ระบุที่เก็บ");
+const boxLoc = (s) => (s.bw === 0 ? (s.bpl ? placeLabel(s.bpl, s.bps) : "ยังไม่ระบุที่เก็บกล่อง") : "อยู่คู่กับตัวสินค้า");
+// items + product boxes stored in a place
+const placeUsage = (code) => ({ items: [...S.items.values()].filter((s) => s.pl === code), boxes: [...S.items.values()].filter((s) => s.bx === "yes" && s.bw === 0 && s.bpl === code) });
+
+async function newPlace(t, { name = "", sh = 0, note = "", demo = false } = {}) {
+  const pfx = PTYPE[t].p, ref = doc(db, "meta", "lists");
+  return runTransaction(db, async (tx) => {
+    const d = (await tx.get(ref)).data() || {};
+    const used = d.places || {};
+    let n = (d.placeNext || {})[pfx] || 1;
+    while (used[pfx + String(n).padStart(2, "0")]) n++;
+    const code = pfx + String(n).padStart(2, "0");
+    const obj = { t, name: name.trim(), sh: t === "crate" ? 0 : Math.max(0, Math.min(30, +sh || 0)), note: t === "crate" ? note.trim() : "", nu: note ? Date.now() : null, dm: demo ? 1 : 0, at: Date.now() };
+    tx.set(ref, { places: { [code]: obj }, placeNext: { [pfx]: n + 1 } }, { merge: true });
+    S.lists.places = { ...(S.lists.places || {}), [code]: obj };
+    return code;
+  });
+}
+async function updatePlace(code, patch) {
+  if ("note" in patch) patch.nu = Date.now();
+  await setDoc(doc(db, "meta", "lists"), { places: { [code]: patch } }, { merge: true });
+}
+async function deletePlace(code) {
+  const u = placeUsage(code);
+  if (u.items.length || u.boxes.length) throw new Error(`ยังมีของ ${u.items.length} ชิ้น และกล่อง ${u.boxes.length} ใบ อยู่ในที่นี้`);
+  await setDoc(doc(db, "meta", "lists"), { places: { [code]: deleteField() } }, { merge: true });
+}
+// move a toy (what:"item") or its product box (what:"box") into a place; place "" = clear
+async function moveTo(id, what, place, shelf) {
+  const s = S.items.get(id); if (!s) throw new Error("ไม่พบรายการ");
+  const sh = place && (placeOf(place)?.sh || 0) > 0 ? (+shelf || null) : null;
+  const now = Date.now(), by = S.user.email, b = writeBatch(db);
+  let data, sum, note;
+  if (what === "box") {
+    data = { box: "yes", boxWith: false, boxPlace: place || "", boxPlaceShelf: sh };
+    sum = { bx: "yes", bw: 0, bpl: place || null, bps: sh };
+    note = "ย้ายกล่อง: " + (place ? placeLabel(place, sh, false) : "ไม่ระบุ");
+  } else {
+    data = { place: place || "", placeShelf: sh };
+    sum = { pl: place || null, ps: sh };
+    // a toy put into a crate together with its box → box goes with it
+    if (place && placeType(place) === "crate" && s.bx === "yes" && s.bw === 0 && s.bpl === place) { data.boxWith = true; data.boxPlace = ""; data.boxPlaceShelf = null; Object.assign(sum, { bw: 1, bpl: null, bps: null }); }
+    note = "ย้ายที่เก็บ: " + (place ? placeLabel(place, sh, false) : "ไม่ระบุ");
+  }
+  b.set(doc(db, "items", id), { ...data, updatedAt: now, history: arrayUnion({ at: now, by, note }) }, { merge: true });
+  b.set(doc(db, "index", "c" + (s.ch || 0)), { items: { [id]: { ...sum, u: now } } }, { merge: true });
+  await b.commit();
+}
 function boxTag(s) {
   if (s.bx === "yes") return `<span class="tag">${s.bw === 0 ? "📦↗" : "📦"}</span>`;
   if (s.bx === "no") return `<span class="tag">ไม่มีกล่อง</span>`;
@@ -231,7 +295,7 @@ function tileHtml(s) {
         <div class="code">${esc(s.c)}</div>
         <div class="name">${esc(s.n)}</div>
         <div class="sub">${esc([s.br, s.yr].filter(Boolean).join(" · ") || "-")}</div>
-        <div class="sub">${s.st === "owned" ? "📍 " + esc([s.rm, s.cb, s.sh].filter(Boolean).join(" / ") || "ยังไม่ระบุที่เก็บ") : money(s.st === "sold" ? s.sp : s.pr)}</div>
+        <div class="sub">${s.st === "owned" ? esc(itemPlaceText(s)) : money(s.st === "sold" ? s.sp : s.pr)}</div>
         ${s.val != null ? `<div class="sub">มูลค่าประเมิน ${money(s.val)}</div>` : ""}
       </div>
     </a>`;
@@ -245,7 +309,7 @@ function boxTileHtml(s) {
       <div class="meta">
         <div class="code">${esc(s.c)}-B</div>
         <div class="name">${esc(s.n)}</div>
-        <div class="sub">ตัวสินค้าอยู่: ${esc([s.rm, s.cb, s.sh].filter(Boolean).join(" / ") || STATUS[s.st])}</div>
+        <div class="sub">ตัวสินค้าอยู่: ${esc(s.st === "owned" ? itemPlaceText(s) : STATUS[s.st])}</div>
       </div>
     </a>`;
 }
@@ -265,8 +329,8 @@ function drawGrid() {
   $("#stats").innerHTML = `<span>${arr.length} ชิ้น</span><span>มูลค่าในคลัง ${money(val)}</span>`;
   const g = $("#grid");
   if (!arr.length) { g.innerHTML = `<div class="center muted" style="grid-column:1/-1">ยังไม่มีของเล่น${S.items.size ? "ที่ตรงเงื่อนไข" : " กด ＋ เพิ่ม ด้านล่างได้เลย"}</div>`; return; }
-  if (f.rm || f.cb || f.sh) {
-    const items = arr.filter((s) => itemAt(s)), boxes = arr.filter((s) => boxAt(s));
+  if (f.pl && f.pl !== "-") {
+    const items = arr.filter((s) => itemIn(s)), boxes = arr.filter((s) => boxIn(s));
     g.innerHTML = `<h3 style="grid-column:1/-1;margin:4px 0">🧸 ของเล่นที่นี่ (${items.length})</h3>` +
       (items.map(tileHtml).join("") || `<div class="muted small" style="grid-column:1/-1">-</div>`) +
       `<h3 style="grid-column:1/-1;margin:12px 0 4px">📦 กล่องที่นี่ (${boxes.length})</h3>` +
@@ -299,6 +363,165 @@ async function loadThumb(id, v) {
   return data?.d || null;
 }
 
+// ---------- place picker (used by the form) ----------
+const PPSTATE = {};
+const parsePlaceCode = (text) => { const m = String(text || "").match(/#\/p\/([A-Za-z]\d+)/) || String(text || "").trim().match(/^([CSKcsk]\d+)$/); return m ? m[1].toUpperCase() : null; };
+const placeOptLabel = (c) => placeIcon(c) + " " + placeName(c) + (placeType(c) === "crate" && placeOf(c)?.note ? ` (${placeOf(c).note})` : "");
+function placePicker(prefix, code, shelf) {
+  PPSTATE[prefix]?.stop?.();
+  PPSTATE[prefix] = { code: code && placeOf(code) ? code : "", shelf: shelf || null, adding: false, scanning: false, ntype: "cab", stop: null };
+  return `<div class="pp" id="pp-${prefix}">${ppInner(prefix)}</div>`;
+}
+function ppInner(prefix) {
+  const st = PPSTATE[prefix], p = placeOf(st.code), nt = st.ntype;
+  return `
+    <select data-pp="sel"><option value="">— ยังไม่ระบุ —</option>${placeCodes().map((c) => `<option value="${c}" ${c === st.code ? "selected" : ""}>${esc(placeOptLabel(c))}</option>`).join("")}</select>
+    ${p && p.sh > 0 ? `<div class="seg" style="margin-top:6px;flex-wrap:wrap">${Array.from({ length: p.sh }, (_, i) => `<button type="button" class="pk ${+st.shelf === i + 1 ? "on" : ""}" data-pp="shelf" data-n="${i + 1}">ชั้น ${i + 1}</button>`).join("")}</div>` : ""}
+    <div class="row" style="margin-top:6px">
+      <button type="button" class="btn" data-pp="scan">📷 สแกน</button>
+      <button type="button" class="btn" data-pp="new">＋ ใหม่</button>
+    </div>
+    <div data-pp="cam" style="margin-top:6px"></div>
+    ${st.adding ? `<div class="card" style="background:#f5f6fa;margin-top:6px">
+      <div class="seg">${Object.entries(PTYPE).map(([k, T]) => `<button type="button" class="pk ${nt === k ? "on" : ""}" data-pp="ntype" data-v="${k}">${T.i} ${T.t}</button>`).join("")}</div>
+      <label>ชื่อเล่น <span class="muted">ไม่บังคับ</span></label><input data-pp="nname">
+      ${nt === "crate" ? `<label>วางอยู่ที่</label><input data-pp="nnote" placeholder="เช่น ใต้เตียง">` : `<label>จำนวนชั้น</label><input data-pp="nsh" type="number" inputmode="numeric" min="0" max="30" value="0">`}
+      <div class="row" style="margin-top:8px"><button type="button" class="btn pri" data-pp="create">สร้าง</button><button type="button" class="btn" data-pp="cancel">ยกเลิก</button></div>
+    </div>` : ""}`;
+}
+function readPlacePicker(prefix) {
+  const st = PPSTATE[prefix]; if (!st || !st.code) return { place: "", shelf: null };
+  const n = placeOf(st.code)?.sh || 0;
+  return { place: st.code, shelf: n > 0 && st.shelf && +st.shelf <= n ? +st.shelf : null };
+}
+function bindPlacePicker(prefix) {
+  const root = $("#pp-" + prefix), st = PPSTATE[prefix]; if (!root || !st) return;
+  const redraw = () => { st.stop?.(); st.stop = null; st.scanning = false; root.innerHTML = ppInner(prefix); };
+  root.onchange = (e) => {
+    if (e.target.dataset.pp === "sel") { st.code = e.target.value; st.shelf = null; redraw(); }
+  };
+  let lastWarn = 0;
+  root.onclick = async (e) => {
+    const b = e.target.closest("[data-pp]"); if (!b || b.tagName === "SELECT" || b.tagName === "INPUT") return;
+    const a = b.dataset.pp;
+    if (a === "shelf") { const n = +b.dataset.n; st.shelf = +st.shelf === n ? null : n; redraw(); }
+    else if (a === "ntype") { st.ntype = b.dataset.v; redraw(); }
+    else if (a === "new") { st.adding = !st.adding; redraw(); }
+    else if (a === "cancel") { st.adding = false; redraw(); }
+    else if (a === "create") {
+      const q = (k) => root.querySelector(`[data-pp=${k}]`)?.value || "";
+      b.disabled = true;
+      try { st.code = await newPlace(st.ntype, { name: q("nname"), sh: +q("nsh") || 0, note: q("nnote") }); st.shelf = null; st.adding = false; redraw(); toast("สร้างที่เก็บแล้ว"); }
+      catch (err) { b.disabled = false; toast("สร้างไม่สำเร็จ: " + (err.code || err.message)); }
+    }
+    else if (a === "scan") {
+      if (st.scanning) { redraw(); return; }
+      st.scanning = true; b.textContent = "✖ ปิดกล้อง";
+      st.stop = await scanOnce(root.querySelector('[data-pp="cam"]'), (text) => {
+        const c = parsePlaceCode(text);
+        if (c && placeOf(c)) { navigator.vibrate?.(60); st.code = c; st.shelf = null; redraw(); }
+        else if (Date.now() - lastWarn > 2500) { lastWarn = Date.now(); toast("ไม่พบที่เก็บนี้"); }
+      });
+    }
+  };
+}
+
+// ---------- place page (#/p/CODE) ----------
+const thDate = (ms) => new Date(ms).toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "numeric" });
+async function renderPlace(code) {
+  const p = placeOf(code);
+  if (!p) { view().innerHTML = `<div class="center">ไม่พบที่เก็บรหัส ${esc(code)}<br><a href="#/">กลับหน้ารายการ</a></div>`; return; }
+  const t = placeType(code), crate = t === "crate", sh = crate ? 0 : p.sh || 0;
+  const st = renderPlace.st && renderPlace.st.code === code ? renderPlace.st : (renderPlace.st = { code, shelf: null, log: [], recent: {} });
+  let putaway = false, stopCam = null;
+  const u = placeUsage(code);
+  const secs = [];
+  if (sh > 0) {
+    for (let i = 1; i <= sh; i++) secs.push({ t: `ชั้น ${i}`, f: (x) => +x === i });
+    secs.push({ t: "ไม่ระบุชั้น", f: (x) => !x || +x > sh, hideEmpty: true });
+  } else secs.push({ t: "ของในที่นี้", f: () => true });
+  const secHtml = secs.map((sc) => {
+    const it = u.items.filter((s) => sc.f(s.ps)), bx = u.boxes.filter((s) => sc.f(s.bps));
+    if (sc.hideEmpty && !it.length && !bx.length) return "";
+    return `<h3 style="margin:14px 0 6px">${sc.t} (${it.length + bx.length})</h3>` +
+      (it.length || bx.length ? `<div class="grid">${it.map(tileHtml).join("")}${bx.map(boxTileHtml).join("")}</div>` : `<div class="muted small">ยังไม่มีของในที่นี้</div>`);
+  }).join("");
+  const nu = p.nu ? `<div class="muted small">แก้ล่าสุด ${thDate(p.nu)}</div>` : "";
+  view().innerHTML = `
+    <div class="card">
+      <div class="row" style="margin-bottom:6px"><a href="#/" style="flex:none">← กลับ</a><span></span></div>
+      <h2 style="margin:0">${esc(placeLabel(code, null, false))}</h2>
+      <div class="muted small">${esc(code)}${sh ? ` · ${sh} ชั้น` : ""} · ของ ${u.items.length} ชิ้น · กล่อง ${u.boxes.length} ใบ</div>
+      ${crate ? `<div id="noteBox" style="margin-top:8px"></div>${nu}` : ""}
+      <div class="row wrap" style="margin-top:10px">
+        <button class="btn pri" id="putBtn">📥 เก็บของเข้าที่นี้</button>
+        <a class="btn" href="#/new?place=${code}${st.shelf ? "&shelf=" + st.shelf : ""}">＋ เพิ่มของใหม่ที่นี่</a>
+        <a class="btn" href="#/labels?place=${code}">🏷️ พิมพ์ QR</a>
+        <a class="btn" href="#/settings#places" style="flex:none">⚙️</a>
+      </div>
+      <div id="putPanel"></div>
+    </div>
+    <div class="card">${secHtml}</div>`;
+  observeThumbs();
+
+  if (crate) {
+    const nb = $("#noteBox");
+    const show = () => {
+      nb.innerHTML = `📍 วางอยู่ที่: <b>${p.note ? esc(p.note) : `<span class="muted">ยังไม่ได้เขียน</span>`}</b> <button class="btn" style="padding:4px 10px" id="noteEdit">✏️ แก้</button>`;
+      $("#noteEdit").onclick = () => {
+        nb.innerHTML = `<div class="row"><input id="noteIn" value="${esc(p.note || "")}" placeholder="เช่น ใต้เตียง"><button class="btn pri" style="flex:none" id="noteSave">บันทึก</button></div>`;
+        $("#noteIn").focus();
+        const save = async () => { try { await updatePlace(code, { note: $("#noteIn").value.trim() }); toast("บันทึกแล้ว"); renderPlace(code); } catch (e) { toast("บันทึกไม่สำเร็จ: " + (e.code || e.message)); } };
+        $("#noteSave").onclick = save; $("#noteIn").onkeydown = (e) => e.key === "Enter" && save();
+      };
+    };
+    show();
+  }
+
+  const logHtml = () => st.log.map((l) => `<div class="small">${esc(l)}</div>`).join("");
+  $("#putBtn").onclick = async () => {
+    if (putaway) return;
+    putaway = true; $("#putBtn").disabled = true;
+    const panel = $("#putPanel");
+    panel.innerHTML = `<div class="card" style="background:#f5f6fa;margin-top:10px">
+      <b>📥 เก็บของเข้า ${esc(placeLabel(code, null, false))}</b>
+      ${sh > 0 ? `<div class="muted small" style="margin-top:6px">เลือกชั้นก่อนสแกน</div><div class="seg" id="putShelf" style="flex-wrap:wrap">${Array.from({ length: sh }, (_, i) => `<button type="button" class="pk ${+st.shelf === i + 1 ? "on" : ""}" data-n="${i + 1}">ชั้น ${i + 1}</button>`).join("")}</div>` : ""}
+      <div id="putCam" style="margin-top:8px"></div>
+      <div class="row" style="margin-top:8px"><input id="putIn" placeholder="หรือพิมพ์รหัส เช่น OT-0001" autocapitalize="characters"><button class="btn" style="flex:none" id="putAdd">เพิ่ม</button></div>
+      <div id="putLog" style="margin-top:8px">${logHtml()}</div>
+      <button class="btn block" id="putDone" style="margin-top:10px">เสร็จ</button>
+    </div>`;
+    const done = () => { stopCam?.(); stopCam = null; stopScan(); renderPlace(code); };
+    $("#putDone").onclick = done;
+    document.querySelectorAll("#putShelf button").forEach((b) => (b.onclick = () => {
+      st.shelf = +b.dataset.n;
+      document.querySelectorAll("#putShelf button").forEach((x) => x.classList.toggle("on", +x.dataset.n === st.shelf));
+    }));
+    const addLog = (m) => { st.log.unshift(m); st.log = st.log.slice(0, 40); const el = $("#putLog"); if (el) el.innerHTML = logHtml(); };
+    const handle = async (raw) => {
+      const text = String(raw || "").trim(); if (!text) return;
+      const key = text.toUpperCase(), now = Date.now();
+      if (st.recent[key] && now - st.recent[key] < 3000) return;
+      st.recent[key] = now;
+      if (sh > 0 && !st.shelf) { addLog("⚠️ เลือกชั้นก่อน"); return; }
+      let m = text.match(/#\/(c|b)\/([^/?#\s]+)/i), kind = null, c = null;
+      if (m) { kind = m[1].toLowerCase() === "b" ? "box" : "item"; c = decodeURIComponent(m[2]).toUpperCase(); }
+      else { c = key; kind = /-B$/.test(c) ? "box" : "item"; }
+      if (/-B$/.test(c)) { c = c.slice(0, -2); kind = "box"; }
+      const s = [...S.items.values()].find((x) => (x.c || "").toUpperCase() === c) || [...S.items.values()].find((x) => (x.oc || []).includes(c));
+      if (!s) { addLog(`⚠️ ไม่พบ ${text.length > 30 ? c : text}`); return; }
+      try {
+        await moveTo(s.id, kind, code, st.shelf);
+        navigator.vibrate?.(60);
+        addLog(`✅ ${s.c}${kind === "box" ? "-B" : ""} ${s.n} → ${placeLabel(code, sh > 0 ? st.shelf : null, false)}`);
+      } catch (e) { addLog(`⚠️ ${s.c}: ${e.message || e.code}`); }
+    };
+    $("#putAdd").onclick = () => { const i = $("#putIn"); const v = i.value; i.value = ""; handle(v); };
+    $("#putIn").onkeydown = (e) => e.key === "Enter" && $("#putAdd").click();
+    stopCam = await scanOnce($("#putCam"), handle);
+  };
+}
+
 // ---------- detail ----------
 async function renderDetail(id, focusBox) {
   const s = S.items.get(id);
@@ -311,8 +534,9 @@ async function renderDetail(id, focusBox) {
   let boxPhoto = null;
   if (s.bpv) { try { boxPhoto = (await getDoc(doc(db, "photos", id + "_b"))).data()?.d; } catch { } }
   const hasBox = it.box === "yes";
-  const bLoc = it.boxWith === false ? [it.boxRoom, it.boxCabinet, it.boxShelf].filter(Boolean).join(" / ") || "ยังไม่ระบุ" : "อยู่คู่กับตัวสินค้า";
-  const loc = [it.room, it.cabinet, it.shelf].filter(Boolean).join(" / ");
+  const plLink = (code, sh) => `<a href="#/p/${esc(code)}">${esc(placeLabel(code, sh))}</a>`;
+  const bLocHtml = it.boxWith === false ? (it.boxPlace ? plLink(it.boxPlace, it.boxPlaceShelf) : "ยังไม่ระบุ") : "อยู่คู่กับตัวสินค้า";
+  const locHtml = it.place ? plLink(it.place, it.placeShelf) : "📍 ยังไม่ระบุ";
   const profit = it.status === "sold" && it.soldPrice != null && it.price != null ? it.soldPrice - it.price : null;
   const row = (k, v) => (v == null || v === "" ? "" : `<dt>${k}</dt><dd>${v}</dd>`);
   view().innerHTML = `
@@ -327,8 +551,8 @@ async function renderDetail(id, focusBox) {
         ${row("หมวดหมู่", esc(it.category))}${row("ซีรีส์", esc(it.series))}
         ${row("ยี่ห้อ", esc(it.brand))}${row("เลขรุ่น", esc(it.model))}${row("ปีที่ออก", esc(it.year))}
         ${row("กล่อง", BOX[it.box] || "ไม่ระบุ")}${row("สภาพ", HAND[it.hand] || "ไม่ระบุ")}
-        ${it.status === "owned" ? row("ที่เก็บ", "📍 " + esc(loc || "ยังไม่ระบุ")) : ""}
-        ${hasBox && it.status !== "wish" ? row("ที่เก็บกล่อง", "📦 " + esc(bLoc)) : ""}
+        ${it.status === "owned" ? row("ที่เก็บ", locHtml) : ""}
+        ${hasBox && it.status !== "wish" ? row("ที่เก็บกล่อง", "📦 " + bLocHtml) : ""}
         ${row(it.status === "wish" ? "ราคาที่ตั้งใจ" : "ราคาซื้อ", it.price != null ? money(it.price) : "")}
         ${row("วันที่ซื้อ", esc(fmtPDate(it.buyDate)))}
         ${row("มูลค่าประเมิน", it.value != null ? money(it.value) : "")}
@@ -346,8 +570,8 @@ async function renderDetail(id, focusBox) {
       <h3 style="margin-top:0">📦 กล่อง · ${esc(it.code)}-B</h3>
       ${boxPhoto ? `<img class="detail-photo" src="${boxPhoto}" alt="">` : `<div class="muted small">ยังไม่มีรูปกล่อง (เพิ่มได้ที่ปุ่มแก้ไข)</div>`}
       <dl class="kv" style="margin-top:10px">
-        <dt>ที่เก็บกล่อง</dt><dd>📦 ${esc(bLoc)}</dd>
-        <dt>ตัวสินค้าอยู่</dt><dd>📍 ${esc(it.status === "owned" ? loc || "ยังไม่ระบุ" : STATUS[it.status])}</dd>
+        <dt>ที่เก็บกล่อง</dt><dd>📦 ${bLocHtml}</dd>
+        <dt>ตัวสินค้าอยู่</dt><dd>${it.status === "owned" ? locHtml : esc(STATUS[it.status])}</dd>
       </dl>
       <div class="qrbox" style="margin-top:10px">
         <img src="${qrDataUrl(itemUrl(it.code + "-B"), 4)}" alt="QR กล่อง">
@@ -444,6 +668,7 @@ async function renderForm(id) {
     if (S.items.get(id)?.pv) { try { photo = (await getDoc(doc(db, "photos", id))).data()?.d || null; } catch { } }
   }
   const prevStatus = it.status;
+  if (isNew && qs.get("place") && placeOf(qs.get("place").toUpperCase())) { it.place = qs.get("place").toUpperCase(); it.placeShelf = +qs.get("shelf") || null; }
   if (qs.get("status")) it.status = qs.get("status");
   if (it.status === "sold" && !it.soldDate) it.soldDate = new Date().toISOString().slice(0, 10);
   if (it.status === "owned" && prevStatus === "wish" && !it.buyDate) it.buyDate = new Date().toISOString().slice(0, 10);
@@ -484,11 +709,8 @@ async function renderForm(id) {
         <label style="display:flex;align-items:center;gap:8px;color:var(--ink);font-size:15px;margin-top:12px">
           <input type="checkbox" id="boxWith" style="width:22px;height:22px" ${it.boxWith === false ? "" : "checked"}> กล่องอยู่คู่กับตัวสินค้า</label>
         <div id="boxLocBox">
-          <div class="row">
-            <div><label>ห้อง/โซน (กล่อง)</label><input id="boxRoom" list="dlr" value="${esc(it.boxRoom ?? "")}"></div>
-            <div><label>ตู้</label><input id="boxCabinet" list="dlcb" value="${esc(it.boxCabinet ?? "")}"></div>
-            <div><label>ชั้น</label><input id="boxShelf" list="dlsh" value="${esc(it.boxShelf ?? "")}"></div>
-          </div>
+          <label>กล่องเก็บที่</label>
+          ${placePicker("bpl", it.boxPlace, it.boxPlaceShelf)}
         </div>
       </div>
 
@@ -522,12 +744,8 @@ async function renderForm(id) {
       </div>
 
       <div id="locBox">
-        <h3>ที่เก็บ</h3>
-        <div class="row">
-          <div><label>ห้อง/โซน</label><input id="room" list="dlr" value="${v("room")}">${dl("dlr", "rooms")}</div>
-          <div><label>ตู้</label><input id="cabinet" list="dlcb" value="${v("cabinet")}">${dl("dlcb", "cabinets")}</div>
-          <div><label>ชั้น</label><input id="shelf" list="dlsh" value="${v("shelf")}">${dl("dlsh", "shelves")}</div>
-        </div>
+        <h3>ตัวของเล่นเก็บที่</h3>
+        ${placePicker("pl", it.place, it.placeShelf)}
       </div>
 
       <label>มูลค่าประเมิน (บาท) <span class="muted">ไม่บังคับ</span></label><input id="value" type="number" inputmode="decimal" value="${v("value")}">
@@ -536,6 +754,7 @@ async function renderForm(id) {
       <button class="btn pri block" id="save" style="margin-top:16px">💾 บันทึก</button>
     </div>`;
 
+  bindPlacePicker("pl"); bindPlacePicker("bpl");
   let status = it.status;
   const sync = () => {
     $("#soldBox").classList.toggle("hidden", status !== "sold");
@@ -592,17 +811,17 @@ async function renderForm(id) {
 
   $("#save").onclick = async () => {
     const g = (k) => $("#" + k).value.trim();
+    const rpp = readPlacePicker;
     const data = {
       name: g("name"), status, box, hand,
       boxWith: box === "yes" ? $("#boxWith").checked : null,
-      boxRoom: box === "yes" && !$("#boxWith").checked ? g("boxRoom") : "",
-      boxCabinet: box === "yes" && !$("#boxWith").checked ? g("boxCabinet") : "",
-      boxShelf: box === "yes" && !$("#boxWith").checked ? g("boxShelf") : "",
+      boxPlace: box === "yes" && !$("#boxWith").checked ? rpp("bpl").place : "",
+      boxPlaceShelf: box === "yes" && !$("#boxWith").checked ? rpp("bpl").shelf : null,
       category: g("category"), brand: g("brand"), series: g("series"), model: g("model"),
       year: num(g("year")), price: num(g("price")), value: num(g("value")),
       buyDate: status === "wish" ? "" : readPdate("buyDate"),
       soldDate: status === "sold" ? readPdate("soldDate") : "", soldPrice: status === "sold" ? num(g("soldPrice")) : null, soldTo: status === "sold" ? g("soldTo") : "",
-      room: status === "owned" ? g("room") : "", cabinet: status === "owned" ? g("cabinet") : "", shelf: status === "owned" ? g("shelf") : "",
+      place: status === "owned" ? rpp("pl").place : "", placeShelf: status === "owned" ? rpp("pl").shelf : null,
       notes: g("notes"), demo: !!it.demo,
     };
     if (!data.name) { toast("กรุณาใส่ชื่อสินค้า"); return; }
@@ -625,9 +844,9 @@ function summaryOf(d, code, seq, ch, pv, bpv, oc) {
     c: code, oc: oc || [], seq, ch, n: d.name, st: d.status,
     bx: d.box || null, hd: d.hand || null,
     bw: d.box === "yes" ? (d.boxWith === false ? 0 : 1) : null,
-    brm: d.boxRoom || null, bcb: d.boxCabinet || null, bsh: d.boxShelf || null, bpv: d.box === "yes" ? bpv || 0 : 0, cat: d.category || null, br: d.brand || null, ser: d.series || null, mn: d.model || null,
+    bpl: d.box === "yes" && d.boxWith === false ? d.boxPlace || null : null, bps: d.box === "yes" && d.boxWith === false ? d.boxPlaceShelf || null : null, bpv: d.box === "yes" ? bpv || 0 : 0, cat: d.category || null, br: d.brand || null, ser: d.series || null, mn: d.model || null,
     yr: d.year ?? null, pr: d.price ?? null, val: d.value ?? null, sp: d.soldPrice ?? null,
-    rm: d.room || null, cb: d.cabinet || null, sh: d.shelf || null, pv: pv || 0, u: Date.now(), dm: d.demo ? 1 : 0,
+    pl: d.status === "owned" ? d.place || null : null, ps: d.status === "owned" ? d.placeShelf || null : null, pv: pv || 0, u: Date.now(), dm: d.demo ? 1 : 0,
   };
 }
 
@@ -702,8 +921,9 @@ async function saveItem(id, data, old, newPhoto, prevStatus, newBoxPhoto) {
   else notes.push("แก้ไขข้อมูล");
   if (newPhoto) notes.push("เปลี่ยนรูป");
   if (newBoxPhoto && data.box === "yes") notes.push("เปลี่ยนรูปกล่อง");
-  const ob = [old.boxRoom, old.boxCabinet, old.boxShelf].join("|"), nb = [data.boxRoom, data.boxCabinet, data.boxShelf].join("|");
-  if (data.box === "yes" && (ob !== nb || old.boxWith !== data.boxWith)) notes.push("ย้ายกล่อง: " + (data.boxWith === false ? [data.boxRoom, data.boxCabinet, data.boxShelf].filter(Boolean).join(" / ") || "ไม่ระบุ" : "อยู่คู่กับตัวสินค้า"));
+  const ob = [old.boxPlace || "", old.boxPlaceShelf || ""].join("|"), nb = [data.boxPlace || "", data.boxPlaceShelf || ""].join("|");
+  if (data.box === "yes" && (ob !== nb || old.boxWith !== data.boxWith)) notes.push("ย้ายกล่อง: " + (data.boxWith === false ? (data.boxPlace ? placeLabel(data.boxPlace, data.boxPlaceShelf, false) : "ไม่ระบุ") : "อยู่คู่กับตัวสินค้า"));
+  if ((old.place || "") + "|" + (old.placeShelf || "") !== (data.place || "") + "|" + (data.placeShelf || "")) notes.push("ย้ายที่เก็บ: " + (data.place ? placeLabel(data.place, data.placeShelf, false) : "ไม่ระบุ"));
   // series changed → new code, remember old one
   let code = old.code, oc = old.oldCodes || s.oc || [];
   const newPfx = data.demo ? "EX" : prefixFor(data.series) || S.lists.prefix || "OT";
@@ -716,7 +936,7 @@ async function saveItem(id, data, old, newPhoto, prevStatus, newBoxPhoto) {
     });
   }
   const b = writeBatch(db);
-  b.set(doc(db, "items", id), { ...data, code, oldCodes: oc, buyFrom: deleteField(), updatedAt: now, history: arrayUnion({ at: now, by, note: notes.join(" · ") }) }, { merge: true });
+  b.set(doc(db, "items", id), { ...data, code, oldCodes: oc, buyFrom: deleteField(), room: deleteField(), cabinet: deleteField(), shelf: deleteField(), boxRoom: deleteField(), boxCabinet: deleteField(), boxShelf: deleteField(), updatedAt: now, history: arrayUnion({ at: now, by, note: notes.join(" · ") }) }, { merge: true });
   b.set(doc(db, "index", "c" + (old.ch ?? s.ch ?? 0)), { items: { [id]: summaryOf(data, code, old.seq, old.ch ?? s.ch ?? 0, pv, bpv, oc) } }, { merge: true });
   if (data.box === "yes" && newBoxPhoto) {
     b.set(doc(db, "photos", id + "_b"), { d: newBoxPhoto.full, v: bpv });
@@ -735,7 +955,7 @@ async function saveItem(id, data, old, newPhoto, prevStatus, newBoxPhoto) {
 }
 
 async function addToLists(d) {
-  const map = { categories: [d.category], brands: [d.brand], series: [d.series], rooms: [d.room, d.boxRoom], cabinets: [d.cabinet, d.boxCabinet], shelves: [d.shelf, d.boxShelf] };
+  const map = { categories: [d.category], brands: [d.brand], series: [d.series] };
   const upd = {};
   for (const [k, vals] of Object.entries(map)) { const nv = [...new Set(vals.filter((v) => v && !S.lists[k].includes(v)))]; if (nv.length) upd[k] = arrayUnion(...nv); }
   if (Object.keys(upd).length) await setDoc(doc(db, "meta", "lists"), upd, { merge: true });
@@ -869,7 +1089,29 @@ function renderSettings() {
       <button class="btn block" id="resetCtr" style="margin-top:8px">♻️ รีเซ็ตตัวนับรหัสให้เริ่ม 0001</button>
       <p class="muted small">ทั้งหมด ${S.items.size} ชิ้น · ตัวย่อซีรีส์ตั้ง/แก้ได้ในหัวข้อ "ซีรีส์" ด้านล่าง</p>
     </div>
+    <div class="card" id="places">
+      <h3 style="margin-top:0">ที่เก็บ (ตู้ · กล่องโชว์ · ลัง)</h3>
+      <div id="placeRows"></div>
+      <h3>＋ เพิ่มที่เก็บ</h3>
+      <div class="seg" id="npType">${Object.entries(PTYPE).map(([k, T]) => `<button type="button" class="pk ${k === "cab" ? "on" : ""}" data-v="${k}">${T.i} ${T.t}</button>`).join("")}</div>
+      <label>ชื่อเล่น <span class="muted">ไม่บังคับ</span></label><input id="npName">
+      <div id="npShBox"><label>จำนวนชั้น</label><input id="npSh" type="number" inputmode="numeric" min="0" max="30" value="0"></div>
+      <div id="npNoteBox" class="hidden"><label>วางอยู่ที่</label><input id="npNote" placeholder="เช่น ใต้เตียง"></div>
+      <button class="btn pri block" id="npAdd" style="margin-top:10px">เพิ่ม</button>
+    </div>
     ${Object.keys(LIST_KEYS).map(block).join("")}`;
+  drawPlaceRows();
+  let npT = "cab";
+  document.querySelectorAll("#npType button").forEach((b) => (b.onclick = () => {
+    npT = b.dataset.v;
+    document.querySelectorAll("#npType button").forEach((x) => x.classList.toggle("on", x === b));
+    $("#npShBox").classList.toggle("hidden", npT === "crate"); $("#npNoteBox").classList.toggle("hidden", npT !== "crate");
+  }));
+  $("#npAdd").onclick = async () => {
+    try { await newPlace(npT, { name: $("#npName").value, sh: +$("#npSh").value || 0, note: $("#npNote").value }); toast("เพิ่มแล้ว"); renderSettings(); }
+    catch (e) { toast("เพิ่มไม่สำเร็จ: " + (e.code || e.message)); }
+  };
+  if ((location.hash || "").includes("#places")) $("#places").scrollIntoView();
   $("#logout").onclick = () => signOut(auth);
   $("#chkUpd").onclick = async (e) => { e.preventDefault(); const nv = await checkUpdate(); if (!nv) toast("เป็นเวอร์ชันล่าสุดแล้ว (v" + APP_VERSION + ")"); };
   $("#savePrefix").onclick = async () => {
@@ -885,7 +1127,7 @@ function renderSettings() {
   }));
   view().querySelectorAll("[data-del]").forEach((b) => (b.onclick = async () => {
     const k = b.dataset.del, val = b.dataset.v;
-    const used = [...S.items.values()].filter((s) => s[{ categories: "cat", brands: "br", series: "ser", rooms: "rm", cabinets: "cb", shelves: "sh" }[k]] === val).length;
+    const used = [...S.items.values()].filter((s) => s[{ categories: "cat", brands: "br", series: "ser" }[k]] === val).length;
     if (!confirm(`ลบ "${val}" ออกจากรายการ?${used ? `\n(มีของเล่น ${used} ชิ้นใช้ค่านี้อยู่ ข้อมูลของชิ้นนั้นจะไม่ถูกลบ)` : ""}`)) return;
     await setDoc(doc(db, "meta", "lists"), { [k]: S.lists[k].filter((x) => x !== val) }, { merge: true });
   }));
@@ -902,6 +1144,39 @@ function renderSettings() {
   $("#csv").onclick = exportCsv;
   $("#seed").onclick = seedDemo;
   $("#unseed").onclick = unseedDemo;
+}
+
+function drawPlaceRows() {
+  const box = $("#placeRows"); if (!box) return;
+  const codes = placeCodes();
+  box.innerHTML = codes.map((c) => {
+    const p = placeOf(c), u = placeUsage(c), crate = placeType(c) === "crate";
+    return `<div class="pick" data-pr="${c}" style="flex-wrap:wrap">
+      <span class="t"><div><a href="#/p/${c}">${esc(placeIcon(c) + " " + placeName(c))}</a></div>
+      <div class="muted small">${esc(crate ? (p.note ? "📍 " + p.note : "ยังไม่ได้เขียนที่วาง") : (p.sh ? p.sh + " ชั้น" : "ไม่มีชั้น"))} · ของ ${u.items.length} · กล่อง ${u.boxes.length}</div></span>
+      <button class="btn" style="flex:none;padding:6px 10px" data-pe="${c}">✏️</button>
+      <button class="btn danger" style="flex:none;padding:6px 10px" data-pd="${c}">🗑</button>
+    </div>`;
+  }).join("") || `<div class="muted small">ยังไม่มีที่เก็บ</div>`;
+  box.querySelectorAll("[data-pe]").forEach((b) => (b.onclick = () => {
+    const c = b.dataset.pe, p = placeOf(c), crate = placeType(c) === "crate", row = b.closest(".pick");
+    row.innerHTML = `<div style="width:100%"><b>${esc(placeIcon(c) + " " + placeName(c))}</b>
+      <label>ชื่อเล่น</label><input id="peName" value="${esc(p.name || "")}">
+      ${crate ? `<label>วางอยู่ที่</label><input id="peNote" value="${esc(p.note || "")}">` : `<label>จำนวนชั้น</label><input id="peSh" type="number" inputmode="numeric" min="0" max="30" value="${p.sh || 0}">`}
+      <div class="row" style="margin-top:8px"><button class="btn pri" id="peSave">บันทึก</button><button class="btn" id="peCancel">ยกเลิก</button></div></div>`;
+    $("#peCancel").onclick = drawPlaceRows;
+    $("#peSave").onclick = async () => {
+      const patch = { name: $("#peName").value.trim() };
+      if (crate) { const n = $("#peNote").value.trim(); if (n !== (p.note || "")) patch.note = n; }
+      else patch.sh = Math.max(0, Math.min(30, +$("#peSh").value || 0));
+      try { await updatePlace(c, patch); toast("บันทึกแล้ว"); } catch (e) { toast("บันทึกไม่สำเร็จ: " + (e.code || e.message)); }
+    };
+  }));
+  box.querySelectorAll("[data-pd]").forEach((b) => (b.onclick = async () => {
+    const c = b.dataset.pd;
+    if (!confirm(`ลบ ${placeName(c)} ?`)) return;
+    try { await deletePlace(c); toast("ลบแล้ว"); } catch (e) { toast(e.message || "ลบไม่สำเร็จ", 3500); }
+  }));
 }
 
 // ---------- demo data ----------
@@ -972,18 +1247,18 @@ function drawToy(kind, color, bg) {
 }
 
 const DEMO = [
-  ["ตุ๊กตาสาวน้อยชุดชมพู", "owned", "ตุ๊กตา", "DL-01", "Funko", "Dolls Collection", 2022, 450, "doll", "#f06595", "#fff0f6", ["ห้องนอน", "ตู้ A", "ชั้น 3"]],
-  ["ตุ๊กตาหมีสีน้ำตาล", "owned", "ตุ๊กตา", "BR-01", "Steiff", "Bear Friends", 2020, 890, "bear", "#a0522d", "#fff4e6", ["ห้องนั่งเล่น", "ตู้ B", "ชั้น 2"]],
+  ["ตุ๊กตาสาวน้อยชุดชมพู", "owned", "ตุ๊กตา", "DL-01", "Funko", "Dolls Collection", 2022, 450, "doll", "#f06595", "#fff0f6", ["C", 3]],
+  ["ตุ๊กตาหมีสีน้ำตาล", "owned", "ตุ๊กตา", "BR-01", "Steiff", "Bear Friends", 2020, 890, "bear", "#a0522d", "#fff4e6", ["C", 2]],
   ["ตุ๊กตาหมีขาว", "wish", "ตุ๊กตา", "BR-02", "Steiff", "Bear Friends", 2023, 990, "bear", "#f8f9fa", "#e7f5ff", null],
   ["ตุ๊กตาสาวน้อยชุดฟ้า", "sold", "ตุ๊กตา", "DL-02", "Funko", "Dolls Collection", 2021, 450, "doll", "#339af0", "#e7f5ff", null],
-  ["Skyline GT-R R34", "owned", "รถเหล็ก", "HW-JDM-01", "Hot Wheels", "JDM Legends", 2023, 120, "car", "#e03131", "#ffe3e3", ["ห้องนอน", "ตู้ A", "ชั้น 1"]],
-  ["รถดับเพลิง No.41", "owned", "รถเหล็ก", "No.41", "Tomica", "Tomica Classic", 2020, 199, "car", "#c92a2a", "#fff5f5", ["ห้องนอน", "ตู้ A", "ชั้น 2"]],
-  ["หุ่นยนต์ฮีโร่สีน้ำเงิน", "owned", "หุ่นยนต์", "HG-001", "Bandai", "HG Series", 2018, 850, "robot", "#4c6ef5", "#edf2ff", ["ห้องนั่งเล่น", "ตู้ B", "ชั้น 3"]],
+  ["Skyline GT-R R34", "owned", "รถเหล็ก", "HW-JDM-01", "Hot Wheels", "JDM Legends", 2023, 120, "car", "#e03131", "#ffe3e3", ["S", 1]],
+  ["รถดับเพลิง No.41", "owned", "รถเหล็ก", "No.41", "Tomica", "Tomica Classic", 2020, 199, "car", "#c92a2a", "#fff5f5", ["K"]],
+  ["หุ่นยนต์ฮีโร่สีน้ำเงิน", "owned", "หุ่นยนต์", "HG-001", "Bandai", "HG Series", 2018, 850, "robot", "#4c6ef5", "#edf2ff", ["S", 2]],
   ["หุ่นยนต์นักรบสีแดง", "wish", "หุ่นยนต์", "HG-002", "Bandai", "HG Series", 2020, 900, "robot", "#e03131", "#fff5f5", null],
-  ["ฟิกเกอร์นักบินอวกาศ", "owned", "ฟิกเกอร์", "SH-12", "Funko", "Space Heroes", 2021, 590, "figure", "#f8f9fa", "#e3fafc", ["ห้องนั่งเล่น", "ตู้ B", "ชั้น 1"]],
+  ["ฟิกเกอร์นักบินอวกาศ", "owned", "ฟิกเกอร์", "SH-12", "Funko", "Space Heroes", 2021, 590, "figure", "#f8f9fa", "#e3fafc", ["S", 3]],
   ["ฟิกเกอร์นักผจญภัย", "sold", "ฟิกเกอร์", "SH-07", "Funko", "Space Heroes", 2020, 590, "figure", "#2f9e44", "#ebfbee", null],
-  ["ชุดตัวต่อบ้านในเมือง", "owned", "ตัวต่อ", "60291", "LEGO", "City", 2022, 1290, "blocks", "#e03131", "#fff9db", ["ห้องเก็บของ", "ตู้ C", "ชั้น 1"]],
-  ["เครื่องบินโดยสาร 1:400", "owned", "เครื่องบิน", "GJ-400-7", "Gemini Jets", "Airliners", 2019, 1500, "plane", "#1864ab", "#e7f5ff", ["ห้องเก็บของ", "ตู้ C", "ชั้น 2"]],
+  ["ชุดตัวต่อบ้านในเมือง", "owned", "ตัวต่อ", "60291", "LEGO", "City", 2022, 1290, "blocks", "#e03131", "#fff9db", ["K"]],
+  ["เครื่องบินโดยสาร 1:400", "owned", "เครื่องบิน", "GJ-400-7", "Gemini Jets", "Airliners", 2019, 1500, "plane", "#1864ab", "#e7f5ff", ["C", 1]],
 ];
 
 async function resetCounters() {
@@ -1038,18 +1313,29 @@ async function seedDemo() {
   if (!confirm(`ใส่ข้อมูลตัวอย่าง ${DEMO.length} ชิ้น (มีรูป) เพื่อดูหน้าตาแอป?\nลบทิ้งได้ทีหลังด้วยปุ่ม "ลบข้อมูลตัวอย่าง"`)) return;
   const btn = $("#seed"); btn.disabled = true;
   try {
+    const pC = await newPlace("cab", { name: "ตู้กระจก " + DEMO_TAG, sh: 4, demo: true });
+    const pS = await newPlace("show", { name: "กล่องโชว์อะคริลิก " + DEMO_TAG, sh: 3, demo: true });
+    const pK = await newPlace("crate", { name: "ลังพลาสติก " + DEMO_TAG, note: "ใต้เตียงห้องนอน " + DEMO_TAG, demo: true });
     const X = (v) => (v ? `${v} ${DEMO_TAG}` : "");
     let i = 0;
     for (const [name, status, category, model, brand, series, year, price, kind, col, bg, loc] of DEMO) {
       btn.textContent = `กำลังใส่… ${++i}/${DEMO.length}`;
+      // placement spec: ["C",shelf] = ตู้ · ["S",shelf] = กล่องโชว์ · ["K"] = ลัง · null = none
+      const inK = loc?.[0] === "K";
+      const pl = !loc ? "" : loc[0] === "C" ? pC : loc[0] === "S" ? pS : pK;
+      const plSh = loc && !inK ? loc[1] : null;
+      const boxYes = i % 3 !== 0;
+      let boxWith = boxYes ? i % 2 === 0 : null;
+      if (boxYes && status === "owned") boxWith = inK; // owned + box: C/S → box stored in crate (false), K → box with toy (true)
+      if (boxYes && status !== "owned") boxWith = true;
       const d = {
         name, status, category: X(category), model, brand: X(brand), series: X(series), year, price, value: Math.round(price * 1.25),
         buyDate: status === "wish" ? "" : (i % 3 === 0 ? `${year}` : i % 3 === 1 ? `${year}-0${(i % 9) + 1}` : `${year}-0${(i % 9) + 1}-15`),
         soldDate: status === "sold" ? "2026-11-20" : "", soldPrice: status === "sold" ? Math.round(price * 1.6) : null, soldTo: status === "sold" ? "ขายออนไลน์ (ตัวอย่าง)" : "",
-        room: X(loc?.[0]), cabinet: X(loc?.[1]), shelf: X(loc?.[2]),
+        place: status === "owned" ? pl : "", placeShelf: status === "owned" ? plSh : null,
         notes: "ข้อมูลตัวอย่าง", demo: true,
-        box: i % 3 === 0 ? "no" : "yes", hand: status === "sold" || i % 4 === 0 ? "used" : "new",
-        boxWith: i % 3 === 0 ? null : i % 2 === 0, boxRoom: i % 3 && i % 2 ? X("ห้องเก็บของ") : "", boxCabinet: i % 3 && i % 2 ? X("ชั้นวางกล่อง") : "", boxShelf: i % 3 && i % 2 ? X("ชั้น " + ((i % 4) + 1)) : "",
+        box: boxYes ? "yes" : "no", hand: status === "sold" || i % 4 === 0 ? "used" : "new",
+        boxWith, boxPlace: boxWith === false ? pK : "", boxPlaceShelf: null,
       };
       await saveItem(null, d, {}, drawToy(kind, col, bg), status, d.box === "yes" ? await drawBoxPic(col, bg, kind) : null);
       await addToLists(d);
@@ -1071,7 +1357,7 @@ const LEGACY_DEMO = {
 };
 async function unseedDemo() {
   const demo = [...S.items.values()].filter((s) => s.dm);
-  if (!confirm(`ลบข้อมูลตัวอย่างออกจากฐานข้อมูลถาวร?\n• ของเล่นตัวอย่าง ${demo.length} ชิ้น พร้อมรูปและรูปกล่อง\n• ค่า "${DEMO_TAG}" ในรายการ หมวด/ซีรีส์/ยี่ห้อ/ที่เก็บ\n• รหัส QR ตู้/ชั้นของตัวอย่าง และตัวนับรหัส EX\nของจริงไม่ถูกแตะ`)) return;
+  if (!confirm(`ลบข้อมูลตัวอย่างออกจากฐานข้อมูลถาวร?\n• ของเล่นตัวอย่าง ${demo.length} ชิ้น พร้อมรูปและรูปกล่อง\n• ค่า "${DEMO_TAG}" ในรายการ หมวด/ซีรีส์/ยี่ห้อ/ที่เก็บ\n• ตู้/กล่องโชว์/ลังตัวอย่าง และตัวนับรหัส EX\nของจริงไม่ถูกแตะ`)) return;
   try {
     for (let i = 0; i < demo.length; i += 80) {
       const b = writeBatch(db);
@@ -1084,7 +1370,7 @@ async function unseedDemo() {
     }
     // values still used by real items
     const real = [...S.items.values()].filter((s) => !s.dm);
-    const usedBy = { categories: ["cat"], brands: ["br"], series: ["ser"], types: ["typ"], rooms: ["rm", "brm"], cabinets: ["cb", "bcb"], shelves: ["sh", "bsh"] };
+    const usedBy = { categories: ["cat"], brands: ["br"], series: ["ser"], types: ["typ"], rooms: [], cabinets: [], shelves: [] };
     const inUse = (k, v) => real.some((s) => usedBy[k].some((f) => s[f] === v));
     const isDemoVal = (k, v) => String(v).includes(DEMO_TAG) || ((LEGACY_DEMO[k] || []).includes(v) && !inUse(k, v));
     const L = JSON.parse(JSON.stringify(S.lists)), upd = {};
@@ -1096,13 +1382,11 @@ async function unseedDemo() {
     const sc = {};
     for (const [ser, code] of Object.entries(L.seriesCodes || {})) if (isDemoVal("series", ser)) sc[ser] = deleteField();
     if (Object.keys(sc).length) upd.seriesCodes = sc;
-    const lc = {};
-    for (const key of Object.keys(L.locCodes || {})) {
-      const [r, c, sh] = key.split("|");
-      const demoLoc = key.includes(DEMO_TAG) || ((r && isDemoVal("rooms", r)) || (c && isDemoVal("cabinets", c)) || (sh && isDemoVal("shelves", sh))) && !real.some((s) => [s.rm || "", s.cb || "", s.sh || ""].join("|") === key || [s.brm || "", s.bcb || "", s.bsh || ""].join("|") === key);
-      if (demoLoc) lc[key] = deleteField();
-    }
-    if (Object.keys(lc).length) upd.locCodes = lc;
+    // demo places (ตู้/กล่องโชว์/ลัง ตัวอย่าง) not used by real items; old pre-v4 room/cabinet/shelf lists are dropped
+    const pc = {};
+    for (const [code, p] of Object.entries(L.places || {})) if ((p.dm || String(p.name || "").includes(DEMO_TAG)) && !real.some((s) => s.pl === code || s.bpl === code)) pc[code] = deleteField();
+    if (Object.keys(pc).length) upd.places = pc;
+    for (const k of ["rooms", "cabinets", "shelves", "locCodes", "locNext"]) upd[k] = deleteField();
     if (Object.keys(upd).length) await setDoc(doc(db, "meta", "lists"), upd, { merge: true });
     const cnt = { p_EX: deleteField() };
     for (const [ser, code] of Object.entries(L.seriesCodes || {})) if (sc[ser] && !real.some((s) => (s.c || "").startsWith(code + "-"))) cnt["p_" + code] = deleteField();
@@ -1113,10 +1397,10 @@ async function unseedDemo() {
 
 function exportCsv() {
   const cols = [["c", "รหัส"], ["n", "ชื่อ"], ["st", "สถานะ"], ["cat", "หมวดหมู่"], ["ser", "ซีรีส์"], ["br", "ยี่ห้อ"], ["mn", "เลขรุ่น"],
-    ["yr", "ปีที่ออก"], ["bx", "กล่อง"], ["bloc", "ที่เก็บกล่อง"], ["hd", "สภาพ"], ["pr", "ราคาซื้อ/ตั้งใจ"], ["val", "มูลค่าประเมิน"], ["sp", "ราคาขาย"], ["rm", "ห้อง"], ["cb", "ตู้"], ["sh", "ชั้น"]];
+    ["yr", "ปีที่ออก"], ["bx", "กล่อง"], ["bloc", "ที่เก็บกล่อง"], ["hd", "สภาพ"], ["pr", "ราคาซื้อ/ตั้งใจ"], ["val", "มูลค่าประเมิน"], ["sp", "ราคาขาย"], ["ploc", "ที่เก็บ"]];
   const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
   const rows = [...S.items.values()].sort((a, b) => a.seq - b.seq)
-    .map((s) => cols.map(([k]) => q(k === "st" ? STATUS[s.st] : k === "bx" ? BOX[s.bx] : k === "bloc" ? (s.bx === "yes" ? boxLoc(s) : "") : k === "hd" ? HAND[s.hd] : s[k])).join(","));
+    .map((s) => cols.map(([k]) => q(k === "st" ? STATUS[s.st] : k === "bx" ? BOX[s.bx] : k === "bloc" ? (s.bx === "yes" ? boxLoc(s) : "") : k === "ploc" ? (s.pl ? placeLabel(s.pl, s.ps) : "") : k === "hd" ? HAND[s.hd] : s[k])).join(","));
   const csv = "﻿" + cols.map(([, t]) => q(t)).join(",") + "\n" + rows.join("\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
@@ -1128,16 +1412,7 @@ function exportCsv() {
 // =================== phase 2: QR / scan / labels ===================
 const baseUrl = () => location.origin + location.pathname.replace(/index\.html$/, "");
 const itemUrl = (code) => (/-B$/.test(code) ? `${baseUrl()}#/b/${code.slice(0, -2)}` : `${baseUrl()}#/c/${code}`);
-const locUrl = (code) => `${baseUrl()}#/l/${code}`;
-async function ensureLocCodes(keys) {
-  const have = S.lists.locCodes || {}, add = {}; let n = S.lists.locNext || 1;
-  for (const k of keys) if (!have[k]) add[k] = "L" + String(n++).padStart(3, "0");
-  if (Object.keys(add).length) {
-    await setDoc(doc(db, "meta", "lists"), { locCodes: add, locNext: n }, { merge: true });
-    S.lists.locCodes = { ...have, ...add }; S.lists.locNext = n;
-  }
-}
-
+const placeUrl = (code) => `${baseUrl()}#/p/${code}`;
 function qrMatrix(text) {
   const q = window.qrcode(0, "M"); q.addData(text); q.make();
   return q;
@@ -1168,7 +1443,7 @@ function loadJsQR() {
 }
 function handleScan(text) {
   text = (text || "").trim();
-  const m = text.match(/#\/(c|b|l|loc)\/.+$/);
+  const m = text.match(/#\/(c|b|p)\/.+$/);
   if (m) { navigator.vibrate?.(60); location.hash = m[0]; return true; }
   if (/^[A-Z0-9]{1,6}-\d{1,6}(-B)?$/i.test(text)) { navigator.vibrate?.(60); location.hash = "#/c/" + text.toUpperCase(); return true; }
   toast("QR นี้ไม่ใช่ของ ToyDex");
@@ -1312,6 +1587,42 @@ async function renderScan() {
   scanTimer = requestAnimationFrame(tick);
 }
 
+// small reusable camera: opens in `box`, calls onText for every decoded string, returns a stop function
+async function scanOnce(box, onText) {
+  stopScan();
+  box.innerHTML = `<div class="scanwrap" style="max-width:320px"><video playsinline muted></video><div class="aim"></div></div><div class="muted small" style="text-align:center;margin-top:4px">เล็งกล้องไปที่ QR</div>`;
+  const v = box.querySelector("video");
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }); }
+  catch { box.innerHTML = `<div class="muted small">เปิดกล้องไม่ได้ กรุณาอนุญาตให้ใช้กล้อง</div>`; return () => { }; }
+  if (!document.body.contains(box)) { stream.getTracks().forEach((t) => t.stop()); return () => { }; }
+  stopScan(); scanStream = stream;
+  v.srcObject = stream; await v.play().catch(() => { });
+  try { const tr = stream.getVideoTracks()[0]; if ((tr.getCapabilities?.().focusMode || []).includes("continuous")) await tr.applyConstraints({ advanced: [{ focusMode: "continuous" }] }); } catch { }
+  let detector = null, alive = true;
+  try { if ("BarcodeDetector" in window && (await BarcodeDetector.getSupportedFormats()).includes("qr_code")) detector = new BarcodeDetector({ formats: ["qr_code"] }); } catch { }
+  if (!detector) { try { await loadJsQR(); } catch { box.innerHTML = `<div class="muted small">โหลดตัวอ่าน QR ไม่ได้</div>`; stopScan(); return () => { }; } }
+  const cv = document.createElement("canvas"), cx = cv.getContext("2d", { willReadFrequently: true });
+  let busy = false, last = 0;
+  const tick = async (t) => {
+    if (!alive || scanStream !== stream) return;
+    scanTimer = requestAnimationFrame(tick);
+    if (busy || t - last < 180 || v.readyState < 2) return;
+    busy = true; last = t;
+    try {
+      const s = Math.min(v.videoWidth, v.videoHeight), d = Math.min(detector ? 1080 : 800, s);
+      cv.width = cv.height = d; cx.drawImage(v, (v.videoWidth - s) / 2, (v.videoHeight - s) / 2, s, s, 0, 0, d, d);
+      let text = null;
+      if (detector) text = (await detector.detect(cv))[0]?.rawValue;
+      else text = window.jsQR(cx.getImageData(0, 0, d, d).data, d, d, { inversionAttempts: "dontInvert" })?.data;
+      if (text && alive) onText(text);
+    } catch { }
+    busy = false;
+  };
+  scanTimer = requestAnimationFrame(tick);
+  return () => { alive = false; if (scanStream === stream) stopScan(); else stream.getTracks().forEach((t) => t.stop()); box.innerHTML = ""; };
+}
+
 // ---------- labels ----------
 const SIZES = [[40, 12], [30, 12], [30, 20], [40, 30], [50, 30], [50, 25], [40, 40], [25, 15]];
 const isD11Size = (sz) => sz[1] === 12 && (sz[0] === 40 || sz[0] === 30);
@@ -1391,28 +1702,12 @@ function renderLabel(lab, wmm, hmm, pxmm = PXMM) {
   return c;
 }
 
-function locCombos() {
-  const set = new Map();
-  for (const s of S.items.values()) {
-    if (!s.rm && !s.cb && !s.sh) continue;
-    const add = (r, c, sh) => { const k = [r, c, sh].join("|"); if (!set.has(k)) set.set(k, { r, c, sh, n: 0 }); set.get(k).n++; };
-    add(s.rm || "", s.cb || "", s.sh || "");
-    if (s.sh) add(s.rm || "", s.cb || "", "");
-  }
-  for (const s of S.items.values()) {
-    if (!(s.bx === "yes" && s.bw === 0 && (s.brm || s.bcb || s.bsh))) continue;
-    const add = (r, c, sh) => { const k = [r, c, sh].join("|"); if (!set.has(k)) set.set(k, { r, c, sh, n: 0 }); set.get(k).n++; };
-    add(s.brm || "", s.bcb || "", s.bsh || "");
-    if (s.bsh) add(s.brm || "", s.bcb || "", "");
-  }
-  return [...set.values()].sort((a, b) => [a.r, a.c, a.sh].join("|").localeCompare([b.r, b.c, b.sh].join("|"), "th"));
-}
-
 function renderLabels() {
   const qs = new URLSearchParams(location.hash.split("?")[1] || "");
   const L = S._lab || (S._lab = { mode: "items", filter: "unprinted", sel: new Set(), q: "", loc: "" });
   if (qs.get("ids")) { L.mode = "items"; L.filter = "all"; L.sel = new Set(qs.get("ids").split(",")); history.replaceState(null, "", "#/labels"); }
   if (qs.get("box")) { L.mode = "box"; L.filter = "all"; L.sel = new Set(qs.get("box").split(",")); history.replaceState(null, "", "#/labels"); }
+  if (qs.get("place")) { L.mode = "place"; L.sel = new Set([qs.get("place").toUpperCase()]); history.replaceState(null, "", "#/labels"); }
   const isBoxMode = () => L.mode === "box";
   const pf = () => (isBoxMode() ? "lpb" : "lp");
   let size = lsGet("toydex.size", [40, 30]);
@@ -1421,22 +1716,22 @@ function renderLabels() {
   const itemsList = () => {
     let arr = [...S.items.values()].filter((s) => s.st !== "sold" && (!isBoxMode() || s.bx === "yes"));
     if (L.filter === "unprinted") arr = arr.filter((s) => !s[pf()]);
-    if (L.loc) arr = arr.filter((s) => (isBoxMode() && s.bw === 0 ? [s.brm || "", s.bcb || "", s.bsh || ""] : [s.rm || "", s.cb || "", s.sh || ""]).join("|").startsWith(L.loc));
+    if (L.loc) arr = arr.filter((s) => (isBoxMode() ? s.bw === 0 && s.bpl === L.loc : s.pl === L.loc));
     const q = L.q.trim().toLowerCase();
     if (q) arr = arr.filter((s) => [s.c, s.n, s.br, s.ser].join(" ").toLowerCase().includes(q));
     return arr.sort((a, b) => (a.c || "").localeCompare(b.c || ""));
   };
   const labelsFor = () => {
     if (L.mode === "items") return [...L.sel].map((id) => S.items.get(id)).filter(Boolean).map((s) => ({
-      key: s.id, url: itemUrl(s.c), title: s.c, sub: s.n, foot: [s.rm, s.cb, s.sh].filter(Boolean).join(" / ") }));
+      key: s.id, url: itemUrl(s.c), title: s.c, sub: s.n, foot: s.pl ? placeLabel(s.pl, s.ps, false) : "" }));
     if (L.mode === "box") return [...L.sel].map((id) => S.items.get(id)).filter(Boolean).map((s) => ({
-      key: s.id, url: itemUrl(s.c + "-B"), title: s.c + "-B", sub: "กล่อง " + s.n, foot: s.bw === 0 ? [s.brm, s.bcb, s.bsh].filter(Boolean).join(" / ") : "" }));
-    return [...L.sel].map((k) => { const [r, c, sh] = k.split("|"); return {
-      key: k, url: locUrl(S.lists.locCodes[k]), title: [c, sh].filter(Boolean).join(" ") || r || "-", sub: (c || sh) ? r : "", foot: "สแกนดูของในที่นี้" }; });
+      key: s.id, url: itemUrl(s.c + "-B"), title: s.c + "-B", sub: "กล่อง " + s.n, foot: s.bw === 0 && s.bpl ? placeLabel(s.bpl, s.bps, false) : "" }));
+    return [...L.sel].filter((k) => placeOf(k)).map((k) => { const p = placeOf(k), t = placeType(k); return {
+      key: k, url: placeUrl(k), title: `${PTYPE[t].t} ${parseInt(k.slice(1), 10)}`, sub: p.name || "", foot: t === "crate" ? "สแกนดูของในลัง" : "สแกนดูของในตู้" }; });
   };
 
   const draw = () => {
-    const list = L.mode !== "loc" ? itemsList() : locCombos();
+    const list = L.mode !== "place" ? itemsList() : placeCodes();
     view().innerHTML = `
       <div class="card prcard" id="prBar"></div>
       <div class="card">
@@ -1444,7 +1739,7 @@ function renderLabels() {
         <div class="seg" style="margin-bottom:10px">
           <button class="${L.mode === "items" ? "on owned" : ""}" data-mode="items">ของเล่น</button>
           <button class="${L.mode === "box" ? "on owned" : ""}" data-mode="box">กล่อง</button>
-          <button class="${L.mode === "loc" ? "on owned" : ""}" data-mode="loc">ตู้ / ชั้น</button>
+          <button class="${L.mode === "place" ? "on owned" : ""}" data-mode="place">ที่เก็บ</button>
         </div>
         <label>ขนาดฉลาก (กว้าง × สูง มม.)</label>
         <div class="row">
@@ -1457,19 +1752,19 @@ function renderLabels() {
         </div>
       </div>
       <div class="card">
-        ${L.mode !== "loc" ? `
+        ${L.mode !== "place" ? `
           <input id="lq" type="search" placeholder="🔍 ค้นหา" value="${esc(L.q)}">
           <div class="chips">
             <button class="chip ${L.filter === "unprinted" ? "on" : ""}" data-flt="unprinted">ยังไม่พิมพ์</button>
             <button class="chip ${L.filter === "all" ? "on" : ""}" data-flt="all">ทั้งหมด</button>
           </div>
-          <select id="lloc"><option value="">ทุกที่เก็บ</option>${locCombos().map((l) => { const k = [l.r, l.c, l.sh].join("|"); return `<option value="${esc(k)}" ${L.loc === k ? "selected" : ""}>📍 ${esc([l.r, l.c, l.sh].filter(Boolean).join(" / "))}</option>`; }).join("")}</select>` : `<div class="muted small">ฉลากติดหน้าตู้หรือชั้น สแกนแล้วเห็นของทั้งหมดในที่นั้น</div>`}
+          <select id="lloc"><option value="">ทุกที่เก็บ</option>${placeCodes().map((k) => `<option value="${k}" ${L.loc === k ? "selected" : ""}>${esc(placeIcon(k) + " " + placeName(k))}</option>`).join("")}</select>` : `<div class="muted small">ฉลากติดที่ตู้ กล่องโชว์ หรือลัง สแกนแล้วเห็นของทั้งหมดในที่นั้น</div>`}
         <div class="row" style="margin:10px 0 4px"><span class="small muted">${list.length} รายการ · เลือก ${L.sel.size}</span>
           <button class="btn" style="flex:none;padding:6px 10px" id="selAll">เลือกทั้งหมด</button>
           <button class="btn" style="flex:none;padding:6px 10px" id="selNone">ล้าง</button></div>
-        <div id="picks">${L.mode !== "loc"
-          ? list.map((s) => `<label class="pick"><input type="checkbox" data-k="${s.id}" ${L.sel.has(s.id) ? "checked" : ""}><span class="t"><div><b>${esc(s.c)}${isBoxMode() ? "-B" : ""}</b> ${esc(s.n)}</div><div class="muted small">${isBoxMode() ? "📦 " + esc(boxLoc(s)) : esc([s.rm, s.cb, s.sh].filter(Boolean).join(" / ") || STATUS[s.st])}</div></span>${s[pf()] ? `<span class="ok">✅ พิมพ์แล้ว</span>` : ""}</label>`).join("") || `<div class="muted small" style="padding:8px">ไม่มีรายการ</div>`
-          : list.map((l) => { const k = [l.r, l.c, l.sh].join("|"); return `<label class="pick"><input type="checkbox" data-k="${esc(k)}" ${L.sel.has(k) ? "checked" : ""}><span class="t"><div>📍 ${esc([l.r, l.c, l.sh].filter(Boolean).join(" / "))}</div><div class="muted small">${l.n} ชิ้น</div></span></label>`; }).join("") || `<div class="muted small" style="padding:8px">ยังไม่มีของที่ระบุที่เก็บ</div>`}
+        <div id="picks">${L.mode !== "place"
+          ? list.map((s) => `<label class="pick"><input type="checkbox" data-k="${s.id}" ${L.sel.has(s.id) ? "checked" : ""}><span class="t"><div><b>${esc(s.c)}${isBoxMode() ? "-B" : ""}</b> ${esc(s.n)}</div><div class="muted small">${isBoxMode() ? "📦 " + esc(boxLoc(s)) : esc(s.pl ? itemPlaceText(s) : STATUS[s.st])}</div></span>${s[pf()] ? `<span class="ok">✅ พิมพ์แล้ว</span>` : ""}</label>`).join("") || `<div class="muted small" style="padding:8px">ไม่มีรายการ</div>`
+          : list.map((k) => { const p = placeOf(k), u = placeUsage(k); return `<label class="pick"><input type="checkbox" data-k="${k}" ${L.sel.has(k) ? "checked" : ""}><span class="t"><div>${esc(placeIcon(k) + " " + placeName(k))}</div><div class="muted small">${esc(placeType(k) === "crate" ? (p.note ? "📍 " + p.note : "ยังไม่ได้เขียนที่วาง") : (p.sh ? p.sh + " ชั้น" : "ไม่มีชั้น"))} · ของ ${u.items.length + u.boxes.length} ชิ้น</div></span></label>`; }).join("") || `<div class="muted small" style="padding:8px">ยังไม่มีที่เก็บ — เพิ่มได้ใน ⚙️ ตั้งค่า</div>`}
         </div>
       </div>
       <div class="card ${L.sel.size ? "" : "hidden"}">
@@ -1484,7 +1779,7 @@ function renderLabels() {
         </div>
         <div class="row wrap" style="margin-top:8px">
           <button class="btn" id="a4">🖨️ พิมพ์แผ่น A4</button>
-          ${L.mode !== "loc" ? `<button class="btn" id="mark">✅ บันทึกว่าพิมพ์แล้ว</button>` : ""}
+          ${L.mode !== "place" ? `<button class="btn" id="mark">✅ บันทึกว่าพิมพ์แล้ว</button>` : ""}
         </div>
       </div>`;
 
@@ -1503,12 +1798,9 @@ function renderLabels() {
     view().querySelectorAll("[data-flt]").forEach((b) => (b.onclick = () => { L.filter = b.dataset.flt; draw(); }));
     $("#lloc") && ($("#lloc").onchange = (e) => { L.loc = e.target.value; draw(); });
     view().querySelectorAll("#picks input").forEach((cb) => (cb.onchange = () => { cb.checked ? L.sel.add(cb.dataset.k) : L.sel.delete(cb.dataset.k); draw(); }));
-    $("#selAll").onclick = () => { list.forEach((s) => L.sel.add(L.mode !== "loc" ? s.id : [s.r, s.c, s.sh].join("|"))); draw(); };
+    $("#selAll").onclick = () => { list.forEach((s) => L.sel.add(L.mode !== "place" ? s.id : s)); draw(); };
     $("#selNone").onclick = () => { L.sel.clear(); draw(); };
     if (!L.sel.size) return;
-    if (L.mode === "loc" && [...L.sel].some((k) => !(S.lists.locCodes || {})[k])) {
-      ensureLocCodes([...L.sel]).then(draw).catch((e) => toast("สร้างรหัสที่เก็บไม่ได้: " + e.code)); return;
-    }
 
     const labs = labelsFor().map((l) => ({ ...l, canvas: renderLabel(l, size[0], size[1]) }));
     const prev = $("#prev");
@@ -1548,7 +1840,7 @@ function renderLabels() {
       if (PR.hb.paperInserted === false) return toast("ไม่พบม้วนฉลากในเครื่อง", 3500);
       const ok = await prPrint(labs, size);
       const ids = ok.filter((k) => S.items.has(k));
-      if (L.mode !== "loc" && ids.length) {
+      if (L.mode !== "place" && ids.length) {
         try { await markPrinted(ids); ids.forEach((id) => L.sel.delete(id)); } catch (e) { toast("พิมพ์แล้วแต่บันทึกสถานะไม่สำเร็จ: " + e.code, 4000); }
       }
       setTimeout(draw, 300);
@@ -1712,7 +2004,7 @@ const HELP = [
       <li><b>ชื่อสินค้า</b> ชื่อเต็มรวมชื่อตัวละคร/คลาส เช่น Masterpiece Optimus Prime</li>
       <li><b>ยี่ห้อ</b> เช่น Takara Tomy · <b>เลขรุ่น</b> รหัสบนกล่อง เช่น MP-44 · <b>ปีที่ออก</b> ค.ศ.</li>
       <li><b>วันที่ซื้อ / วันที่ขาย</b> เลือก ปี → เดือน → วัน หยุดขั้นไหนก็ได้ (ใส่แค่ปี หรือปี+เดือนก็ได้) ปุ่ม "วันนี้" ใส่วันปัจจุบัน</li>
-      <li><b>ที่เก็บ</b> ห้อง/โซน · ตู้ · ชั้น (แสดงเฉพาะสถานะมีในคลัง)</li>
+      <li><b>ที่เก็บ</b> ตู้ · กล่องโชว์ · ลัง · ชั้น (แสดงเฉพาะสถานะมีในคลัง)</li>
       <li>ช่องที่มีรายการ (หมวด ซีรีส์ ยี่ห้อ ที่เก็บ) พิมพ์ครั้งแรกแล้วครั้งต่อไปเลือกจากรายการได้</li>
     </ul>
     <p>แก้ไข: เปิดของชิ้นนั้น → ✏️ แก้ไข · ลบ: ปุ่ม 🗑 ล่างสุดของหน้ารายละเอียด (กู้คืนไม่ได้)</p>`],
@@ -1731,7 +2023,7 @@ const HELP = [
     <p>เมื่อเลือก <b>มีกล่อง</b> จะมีส่วน "ข้อมูลกล่อง" ให้ถ่ายรูปกล่อง และเลือกว่า</p>
     <ul>
       <li>☑️ <b>กล่องอยู่คู่กับตัวสินค้า</b> หรือ</li>
-      <li>เอาเครื่องหมายถูกออก = <b>แยกเก็บ</b> แล้วกรอกห้อง/ตู้/ชั้นของกล่อง</li>
+      <li>เอาเครื่องหมายถูกออก = <b>แยกเก็บ</b> แล้วเลือกที่เก็บของกล่อง (ตู้ · กล่องโชว์ · ลัง)</li>
     </ul>
     <p>กล่องมีรหัสของตัวเอง = รหัสสินค้า + <b>-B</b> เช่น OT-0001-B มี QR ของตัวเอง สแกนแล้วเปิดส่วนกล่องและบอกว่าตัวสินค้าอยู่ไหน ย้ายกล่องเมื่อไหร่ระบบบันทึกในประวัติ</p>`],
   ["🔄 สถานะ ซื้อ-ขาย และประวัติ", `
@@ -1743,14 +2035,38 @@ const HELP = [
   ["🔍 ค้นหา กรอง และป้ายบนรูป", `
     <p><b>ช่องค้นหา</b> ค้นจากรหัส ชื่อ ยี่ห้อ ซีรีส์ หมวดหมู่ เลขรุ่น และปี</p>
     <p><b>ปุ่มสถานะ</b> ทั้งหมด / มีในคลัง / Wish list / ขายแล้ว (ตัวเลข = จำนวน)</p>
-    <p><b>ตัวกรอง ▾</b> หมวด · ซีรีส์ · ยี่ห้อ · ห้อง · ตู้ · ชั้น · กล่อง · สภาพ · เรียงลำดับ</p>
+    <p><b>ตัวกรอง ▾</b> หมวด · ซีรีส์ · ยี่ห้อ · ที่เก็บ · ชั้น · กล่อง · สภาพ · เรียงลำดับ</p>
     <p>เลือก <b>ซีรีส์</b> แล้วมีกล่องสรุป: มีแล้วกี่ตัว · Wish list · ขายแล้ว · มูลค่าในคลัง</p>
     <p><b>ป้ายบนรูป</b> 📦 = กล่องอยู่ด้วยกัน · 📦↗ = กล่องแยกเก็บ · ไม่มีกล่อง · มือ1 / มือ2</p>`],
-  ["📍 ที่เก็บ (ห้อง / ตู้ / ชั้น)", `
-    <p>กรองตามห้อง/ตู้/ชั้น หรือสแกน QR ที่ติดตู้/ชั้น จะเห็น 2 กลุ่ม: <b>🧸 ของเล่นที่นี่</b> และ <b>📦 กล่องที่นี่</b> (กล่องที่แยกเก็บไว้ตรงนั้น) กด "ล้าง" เพื่อยกเลิกตัวกรองที่เก็บ</p>`],
+  ["📍 ค้นหาตามที่เก็บ", `
+    <p>กรองตามที่เก็บ หรือสแกน QR ที่ติดตู้ กล่องโชว์ หรือลัง จะเห็น 2 กลุ่ม: <b>🧸 ของเล่นที่นี่</b> และ <b>📦 กล่องที่นี่</b> (กล่องที่แยกเก็บไว้ตรงนั้น) กด "ล้าง" เพื่อยกเลิกตัวกรองที่เก็บ</p>`],
+  ["🗄 ที่เก็บ: ตู้ · กล่องโชว์ · ลัง", `
+    <p>มี 3 แบบ ทุกใบมีเลขและสติกเกอร์ QR ติดด้านหน้า</p>
+    <ul>
+      <li><b>ตู้</b> และ <b>กล่องโชว์</b> ตั้งอยู่กับที่ มีชั้น 1, 2, 3… (เช่น ตู้ 1 ชั้น 2)</li>
+      <li><b>ลัง</b> ยกย้ายได้ เขียนเองว่าวางอยู่ที่ไหน (เช่น ใต้เตียงห้องนอน)</li>
+      <li>ไม่มีห้อง และไม่ต้องติด QR ทุกชั้น QR ติดแค่ที่ตัวตู้ กล่องโชว์ หรือลัง</li>
+    </ul>
+    <p>แอปจำ 2 อย่างของเล่น 1 ชิ้น: <b>ตัวของเล่นอยู่ไหน</b> และ <b>กล่องของมันอยู่ไหน</b></p>
+    <ul>
+      <li>ตุ๊กตาหมีตั้งโชว์ → ตัวของเล่นอยู่ <b>กล่องโชว์ 2 ชั้น 3</b> · กล่องเก็บใน <b>ลัง 5</b></li>
+      <li>หุ่นยนต์ยังไม่แกะ → ทั้งชิ้นอยู่ <b>ลัง 1</b></li>
+      <li>รถเหล็กไม่มีกล่อง ไม่ได้โชว์ → อยู่ <b>ลัง 4</b></li>
+    </ul>
+    <p><b>เพิ่มของ</b> ในฟอร์มเลือก "ตัวของเล่นเก็บที่" + ชั้น และเลือก "กล่องเก็บที่" เมื่อกล่องเก็บแยก · หรือกด 📷 สแกน ที่สติกเกอร์ของที่เก็บ · กด <b>＋ ใหม่</b> เพื่อสร้างที่เก็บเลขถัดไป</p>
+    <p><b>เพิ่มหลายชิ้นพร้อมกัน</b> สแกนสติกเกอร์ตู้หรือลัง → หน้าของที่เก็บนั้น → กด <b>📥 เก็บของเข้าที่นี้</b> → เลือกชั้น → สแกนของและกล่องทีละชิ้น</p>
+    <p><b>ย้ายลัง</b> สแกนลังนั้น → กด ✏️ แก้ แล้วแก้ช่อง "วางอยู่ที่"</p>
+    <p><b>หาของ</b></p>
+    <ul>
+      <li>สแกนสติกเกอร์ = เห็นว่ามีอะไรข้างใน (ตู้แยกตามชั้น)</li>
+      <li>หน้าของเล่นบอกว่าตัวและกล่องอยู่ที่ไหน</li>
+      <li>ตัวกรอง <b>ที่เก็บ</b> และ <b>ยังไม่ระบุที่เก็บ</b></li>
+      <li>ช่องค้นหาตรงกับโน้ตของลังด้วย เช่น พิมพ์ "ใต้เตียง"</li>
+    </ul>
+    <p><b>จัดการ</b> ⚙️ ตั้งค่า → ที่เก็บ (เพิ่ม เปลี่ยนชื่อ จำนวนชั้น โน้ต และลบได้เมื่อไม่มีของอยู่) · พิมพ์สติกเกอร์ที่ 🏷️ ฉลาก → โหมด "ที่เก็บ"</p>`],
   ["📷 QR และการสแกน", `
     <ul>
-      <li>QR มี 3 แบบ: <b>สินค้า</b> (OT-0001) · <b>กล่อง</b> (OT-0001-B) · <b>ตู้/ชั้น</b> (L001…)</li>
+      <li>QR มี 3 แบบ: <b>สินค้า</b> (OT-0001) · <b>กล่องสินค้า</b> (OT-0001-B) · <b>ที่เก็บ</b> (C01 ตู้ / S01 กล่องโชว์ / K01 ลัง)</li>
       <li>สแกนด้วย <b>กล้องมือถือปกติ</b> → เปิดหน้านั้นทันที (ต้องล็อกอินไว้)</li>
       <li>หรือกด <b>📷 สแกน</b> ในแอป (ครั้งแรกให้กด "อนุญาต" ใช้กล้อง) · พิมพ์รหัสเองได้ที่ช่องด้านล่าง</li>
       <li><b>ฉลากเล็ก (D11 12 มม.)</b> อย่าถือใกล้เกินไป กล้องจะโฟกัสไม่ได้ — ถือห่าง <b>15–20 ซม.</b> แล้วใช้แถบ <b>🔍 ซูม</b> (เริ่มต้น 2×, ปรับ 1–4× ระบบจำค่าไว้)</li>
@@ -1761,7 +2077,7 @@ const HELP = [
     </ul>`],
   ["🏷️ พิมพ์ฉลาก", `
     <ol>
-      <li>เลือกโหมด: <b>ของเล่น</b> / <b>กล่อง</b> / <b>ตู้ / ชั้น</b></li>
+      <li>เลือกโหมด: <b>ของเล่น</b> / <b>กล่อง</b> / <b>ที่เก็บ</b></li>
       <li>เลือกขนาดฉลาก (มม.) ให้ตรงกับม้วนในเครื่องพิมพ์ หรือ "กำหนดเอง" — ระบบจำค่าไว้</li>
       <li>ติ๊กเลือกรายการ (ตัวกรอง "ยังไม่พิมพ์" ช่วยไม่ให้พิมพ์ซ้ำ) หรือ "เลือกทั้งหมด"</li>
       <li>📤 <b>ส่งไปแอปเครื่องพิมพ์</b> (แชร์รูปเข้าแอปของเครื่องพิมพ์ Bluetooth) · ⬇️ ดาวน์โหลดรูป · 🖨️ พิมพ์แผ่น A4</li>
@@ -1787,8 +2103,8 @@ const HELP = [
       <li><b>Export CSV</b> ดาวน์โหลดข้อมูลทั้งหมดไว้สำรอง / เปิดใน Excel</li>
       <li><b>🧪 ใส่ข้อมูลตัวอย่าง</b> แยกจากของจริงทั้งหมด: รหัส <b>EX-xxxx</b> และทุกค่าต่อท้าย "(ตัวอย่าง)" ไม่ปนกับซีรีส์/รายการจริง</li>
       <li>แก้ไขของตัวอย่าง ฟอร์มจะขึ้นป้าย 📌 เตือน — <b>อย่าแก้ของตัวอย่างให้เป็นของจริง</b> เพราะจะถูกลบไปพร้อมตัวอย่าง ให้เพิ่มใหม่ด้วย ＋ เพิ่ม</li>
-      <li><b>🧹 ลบข้อมูลตัวอย่าง</b> ลบออกจากฐานข้อมูลถาวร: ของ รูป ค่า "(ตัวอย่าง)" ในรายการ QR ตู้/ชั้นตัวอย่าง และตัวนับ EX — ของจริงไม่ถูกแตะ</li>
-      <li><b>รายการ</b> หมวดหมู่ ซีรีส์ ยี่ห้อ ห้อง ตู้ ชั้น เพิ่ม/ลบได้ (ลบจากรายการไม่ลบข้อมูลของเล่น)</li>
+      <li><b>🧹 ลบข้อมูลตัวอย่าง</b> ลบออกจากฐานข้อมูลถาวร: ของ รูป ค่า "(ตัวอย่าง)" ในรายการที่เก็บตัวอย่าง และตัวนับ EX — ของจริงไม่ถูกแตะ</li>
+      <li><b>รายการ</b> หมวดหมู่ ซีรีส์ ยี่ห้อ เพิ่ม/ลบได้ (ลบจากรายการไม่ลบข้อมูลของเล่น) · <b>ที่เก็บ</b> ตู้ กล่องโชว์ ลัง เพิ่ม/แก้/ลบได้ (ดูหัวข้อ 🗄 ที่เก็บ)</li>
     </ul>`],
   ["❔ ปัญหาที่พบบ่อย", `
     <ul>
@@ -1799,6 +2115,7 @@ const HELP = [
     </ul>`],
 ];
 const CHANGELOG = [
+  ["4.0", "ที่เก็บแบบใหม่: ตู้ · กล่องโชว์ · ลัง (ลังเขียนได้ว่าวางอยู่ที่ไหน) แต่ละใบมี QR · หน้าที่เก็บแยกตามชั้น + 📥 เก็บของเข้าที่นี้ (สแกนต่อเนื่อง) · ฟอร์มเลือก/สแกนที่เก็บของตัวของเล่นและกล่อง · จัดการที่เก็บในตั้งค่า · ฉลากที่เก็บ · เลิกใช้ ห้อง/ตู้/ชั้น แบบพิมพ์เอง"],
   ["3.3", "เพิ่มตัวคุมแคช (service worker): เปิดแอปจากไอคอนได้เวอร์ชันล่าสุดเสมอ ไม่เด้งกลับเวอร์ชันเก่า · ไม่มีเน็ตยังเปิดหน้าล่าสุดได้"],
   ["3.2", "แก้อัปเดตแล้วปิด-เปิดแอปใหม่กลับเป็นเวอร์ชันเก่า: ล้างแคชหน้าแอปตอนพบเวอร์ชันใหม่และตอนแตะอัปเดต"],
   ["3.1", "หน้าสแกน: เลือกกล้องหลังตัวหลักอัตโนมัติ + ปุ่ม 🔄 สลับกล้อง (จำค่า) · ปุ่ม 📸 ถ่ายรูปสแกนด้วยกล้องมือถือความละเอียดเต็ม · บรรทัดข้อมูลกล้อง"],
