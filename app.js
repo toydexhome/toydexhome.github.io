@@ -9,7 +9,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const APP_VERSION = "2.7";
+const APP_VERSION = "2.8";
 const EDITORS = ["rerk.th@gmail.com", "sasiporn.yanil@gmail.com"];
 const CHUNK_SIZE = 1500;
 const STATUS = { owned: "มีในคลัง", wish: "Wish list", sold: "ขายแล้ว" };
@@ -232,6 +232,7 @@ function tileHtml(s) {
         <div class="name">${esc(s.n)}</div>
         <div class="sub">${esc([s.br, s.yr].filter(Boolean).join(" · ") || "-")}</div>
         <div class="sub">${s.st === "owned" ? "📍 " + esc([s.rm, s.cb, s.sh].filter(Boolean).join(" / ") || "ยังไม่ระบุที่เก็บ") : money(s.st === "sold" ? s.sp : s.pr)}</div>
+        ${s.val != null ? `<div class="sub">มูลค่าประเมิน ${money(s.val)}</div>` : ""}
       </div>
     </a>`;
 }
@@ -1468,6 +1469,7 @@ const HELP = [
     <ul>
       <li><b>รูป</b> 📷 ถ่ายรูป หรือ 🖼 เลือกรูป → ลากเลื่อน / ถ่างนิ้วซูม / ⟳ หมุน → "ใช้รูปนี้" ระบบย่อรูปให้เอง</li>
       <li><b>สถานะ</b> มีในคลัง · Wish list (อยากได้) · ขายแล้ว</li>
+      <li><b>มูลค่าประเมิน</b> ไม่บังคับ แสดงในการ์ดรายการใต้ราคา และในหน้ารายละเอียด</li>
       <li><b>กล่อง</b> มีกล่อง / ไม่มีกล่อง · <b>สภาพ</b> มือหนึ่ง / มือสอง (กดซ้ำ = ไม่ระบุ)</li>
       <li><b>หมวดหมู่</b> ชนิดของเล่น เช่น หุ่นยนต์ · <b>ซีรีส์</b> แฟรนไชส์ เช่น Transformers</li>
       <li><b>ชื่อสินค้า</b> ชื่อเต็มรวมชื่อตัวละคร/คลาส เช่น Masterpiece Optimus Prime</li>
@@ -1545,6 +1547,7 @@ const HELP = [
     </ul>`],
 ];
 const CHANGELOG = [
+  ["2.8", "แสดงมูลค่าประเมินในการ์ดรายการแต่ละชิ้น (ใต้ราคา)"],
   ["2.7", "ข้อมูลตัวอย่างเป็นของเล่นหลากชนิด (ตุ๊กตา ตุ๊กตาหมี หุ่นยนต์ ฟิกเกอร์ ตัวต่อ เครื่องบิน) · มีรูปวาดตุ๊กตาและตุ๊กตาหมี · ใส่มูลค่าประเมินให้ข้อมูลตัวอย่าง"],
   ["2.6", "ข้อความใต้ชื่อแอปเปลี่ยนเป็น \"สร้างด้วยความรักภรรยา ❤\""],
   ["2.5", "แสดงชื่อเล่นแทนอีเมล (ฤกษ์ / โอ๊ต) ทั้งหัวแอปและประวัติ · หัวแอปไม่ล้นจอแคบ"],
