@@ -9,6 +9,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
+const APP_VERSION = "1.7";
 const EDITORS = ["rerk.th@gmail.com", "sasiporn.yanil@gmail.com"];
 const CHUNK_SIZE = 1500;
 const STATUS = { owned: "มีในคลัง", wish: "Wish list", sold: "ขายแล้ว" };
@@ -786,6 +787,7 @@ function renderSettings() {
     <div class="card">
       <h2>ตั้งค่า</h2>
       <div class="small muted">ล็อกอินเป็น</div><div>${esc(S.user.email)}</div>
+      <div class="small muted" style="margin-top:6px">เวอร์ชันแอป v${APP_VERSION} · <a href="#" id="chkUpd">เช็กอัปเดต</a></div>
       <label>ตัวอักษรนำหน้ารหัส (ใช้กับของที่เพิ่มใหม่)</label>
       <div class="row"><input id="prefix" value="${esc(L.prefix)}" maxlength="6"><button class="btn" style="flex:none" id="savePrefix">บันทึก</button></div>
       <div class="row" style="margin-top:12px">
@@ -800,6 +802,7 @@ function renderSettings() {
     </div>
     ${Object.keys(LIST_KEYS).map(block).join("")}`;
   $("#logout").onclick = () => signOut(auth);
+  $("#chkUpd").onclick = async (e) => { e.preventDefault(); const nv = await checkUpdate(); if (!nv) toast("เป็นเวอร์ชันล่าสุดแล้ว (v" + APP_VERSION + ")"); };
   $("#savePrefix").onclick = async () => {
     const p = $("#prefix").value.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
     if (!p) return toast("ใส่ตัวอักษรอย่างน้อย 1 ตัว");
@@ -1249,3 +1252,31 @@ function renderLabels() {
   };
   draw();
 }
+
+
+// =================== update check ===================
+try { const u = new URL(location.href); if (u.searchParams.has("u")) { u.searchParams.delete("u"); history.replaceState(null, "", u.pathname + u.search + u.hash); } } catch { }
+async function checkUpdate() {
+  try {
+    const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" });
+    const { v } = await r.json();
+    if (v && v !== APP_VERSION) { showUpdateBar(v); return v; }
+  } catch { }
+  return null;
+}
+function showUpdateBar(v) {
+  let bar = $("#updBar");
+  if (!bar) {
+    bar = document.createElement("div"); bar.id = "updBar"; bar.className = "updbar";
+    document.body.insertBefore(bar, document.body.firstChild);
+  }
+  bar.innerHTML = `🔄 มีเวอร์ชันใหม่ (v${esc(v)}) — แตะเพื่ออัปเดต`;
+  bar.onclick = () => {
+    const h = location.hash || "";
+    if ((h.startsWith("#/new") || h.startsWith("#/edit")) && !confirm("กำลังกรอกฟอร์มอยู่ ข้อมูลที่ยังไม่บันทึกจะหาย อัปเดตเลยไหม?")) return;
+    location.href = location.pathname + "?u=" + Date.now() + h;
+  };
+}
+setTimeout(checkUpdate, 3000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkUpdate(); });
+setInterval(checkUpdate, 30 * 60 * 1000);

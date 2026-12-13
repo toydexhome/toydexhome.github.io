@@ -140,3 +140,4 @@ input[type=range]{padding:0;border:0}
 .badge.box{background:#7c3aed}
 .pdate select{padding:9px 6px;font-size:15px}
 .pdate select:disabled{opacity:.45}
+.updbar{position:sticky;top:0;z-index:30;background:#16a34a;color:#fff;text-align:center;padding:10px 12px;font-weight:700;font-size:14px;cursor:pointer}
