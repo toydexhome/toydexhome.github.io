@@ -9,7 +9,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const APP_VERSION = "4.1";
+const APP_VERSION = "4.2";
 const EDITORS = ["rerk.th@gmail.com", "sasiporn.yanil@gmail.com"];
 const CHUNK_SIZE = 1500;
 const STATUS = { owned: "มีในคลัง", wish: "Wish list", sold: "ขายแล้ว" };
@@ -384,7 +384,7 @@ function ppInner(prefix) {
     <div data-pp="cam" style="margin-top:6px"></div>
     ${st.adding ? `<div class="card" style="background:#f5f6fa;margin-top:6px">
       <div class="seg">${Object.entries(PTYPE).map(([k, T]) => `<button type="button" class="pk ${nt === k ? "on" : ""}" data-pp="ntype" data-v="${k}">${T.i} ${T.t}</button>`).join("")}</div>
-      <label>ชื่อเล่น <span class="muted">ไม่บังคับ</span></label><input data-pp="nname">
+      <label>ชื่อเรียก <span class="muted">ไม่บังคับ</span></label><input data-pp="nname">
       ${nt === "crate" ? `<label>วางอยู่ที่</label><input data-pp="nnote" placeholder="เช่น ใต้เตียง">` : `<label>จำนวนชั้น</label><input data-pp="nsh" type="number" inputmode="numeric" min="0" max="30" value="0">`}
       <div class="row" style="margin-top:8px"><button type="button" class="btn pri" data-pp="create">สร้าง</button><button type="button" class="btn" data-pp="cancel">ยกเลิก</button></div>
     </div>` : ""}`;
@@ -1089,7 +1089,7 @@ function renderSettings() {
       <div id="placeRows"></div>
       <h3>＋ เพิ่มที่เก็บ</h3>
       <div class="seg" id="npType">${Object.entries(PTYPE).map(([k, T]) => `<button type="button" class="pk ${k === "cab" ? "on" : ""}" data-v="${k}">${T.i} ${T.t}</button>`).join("")}</div>
-      <label>ชื่อเล่น <span class="muted">ไม่บังคับ</span></label><input id="npName">
+      <label>ชื่อเรียก <span class="muted">ไม่บังคับ</span></label><input id="npName">
       <div id="npShBox"><label>จำนวนชั้น</label><input id="npSh" type="number" inputmode="numeric" min="0" max="30" value="0"></div>
       <div id="npNoteBox" class="hidden"><label>วางอยู่ที่</label><input id="npNote" placeholder="เช่น ใต้เตียง"></div>
       <button class="btn pri block" id="npAdd" style="margin-top:10px">เพิ่ม</button>
@@ -1156,7 +1156,7 @@ function drawPlaceRows() {
   box.querySelectorAll("[data-pe]").forEach((b) => (b.onclick = () => {
     const c = b.dataset.pe, p = placeOf(c), crate = placeType(c) === "crate", row = b.closest(".pick");
     row.innerHTML = `<div style="width:100%"><b>${esc(placeIcon(c) + " " + placeName(c))}</b>
-      <label>ชื่อเล่น</label><input id="peName" value="${esc(p.name || "")}">
+      <label>ชื่อเรียก</label><input id="peName" value="${esc(p.name || "")}">
       ${crate ? `<label>วางอยู่ที่</label><input id="peNote" value="${esc(p.note || "")}">` : `<label>จำนวนชั้น</label><input id="peSh" type="number" inputmode="numeric" min="0" max="30" value="${p.sh || 0}">`}
       <div class="row" style="margin-top:8px"><button class="btn pri" id="peSave">บันทึก</button><button class="btn" id="peCancel">ยกเลิก</button></div></div>`;
     $("#peCancel").onclick = drawPlaceRows;
@@ -2110,6 +2110,7 @@ const HELP = [
     </ul>`],
 ];
 const CHANGELOG = [
+  ["4.2", "ที่เก็บ: เปลี่ยนคำว่า ชื่อเล่น เป็น ชื่อเรียก"],
   ["4.1", "ตัดราคาขายและกำไร/ขาดทุนออก เหลือมูลค่าประเมินเป็นตัวเลขหลัก"],
   ["4.0", "ที่เก็บแบบใหม่: ตู้ · กล่องโชว์ · ลัง (ลังเขียนได้ว่าวางอยู่ที่ไหน) แต่ละใบมี QR · หน้าที่เก็บแยกตามชั้น + 📥 เก็บของเข้าที่นี้ (สแกนต่อเนื่อง) · ฟอร์มเลือก/สแกนที่เก็บของตัวของเล่นและกล่อง · จัดการที่เก็บในตั้งค่า · ฉลากที่เก็บ · เลิกใช้ ห้อง/ตู้/ชั้น แบบพิมพ์เอง"],
   ["3.3", "เพิ่มตัวคุมแคช (service worker): เปิดแอปจากไอคอนได้เวอร์ชันล่าสุดเสมอ ไม่เด้งกลับเวอร์ชันเก่า · ไม่มีเน็ตยังเปิดหน้าล่าสุดได้"],
