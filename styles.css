@@ -148,3 +148,4 @@ details.help[open] summary::after{content:"▴"}
 .helpbody{font-size:15px;line-height:1.6;margin-top:8px}
 .helpbody ul,.helpbody ol{padding-left:20px;margin:6px 0}
 .helpbody p{margin:6px 0}
+.codeprev{margin-top:8px;padding:8px 10px;background:#eef2ff;border-radius:10px;font-size:14px}

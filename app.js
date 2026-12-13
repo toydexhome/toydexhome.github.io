@@ -9,7 +9,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const APP_VERSION = "2.0";
+const APP_VERSION = "2.1";
 const EDITORS = ["rerk.th@gmail.com", "sasiporn.yanil@gmail.com"];
 const CHUNK_SIZE = 1500;
 const STATUS = { owned: "มีในคลัง", wish: "Wish list", sold: "ขายแล้ว" };
@@ -493,6 +493,7 @@ async function renderForm(id) {
         <div><label>หมวดหมู่</label><input id="category" list="dlc" value="${v("category")}" placeholder="เช่น หุ่นยนต์">${dl("dlc", "categories")}</div>
         <div><label>ซีรีส์</label><input id="series" list="dls" value="${v("series")}" placeholder="เช่น Transformers">${dl("dls", "series")}</div>
       </div>
+      <div class="codeprev" id="codePrev"></div>
       <label>ชื่อสินค้า *</label><input id="name" value="${v("name")}" placeholder="เช่น Masterpiece Optimus Prime">
       <div class="row">
         <div><label>ยี่ห้อ</label><input id="brand" list="dlb" value="${v("brand")}" placeholder="เช่น Takara Tomy">${dl("dlb", "brands")}</div>
@@ -553,6 +554,19 @@ async function renderForm(id) {
   };
   pk("#segBox", () => box, (v) => { box = v; syncBox(); }); pk("#segHand", () => hand, (v) => (hand = v));
   bindPdate("buyDate"); bindPdate("soldDate");
+  let ctr = {};
+  getDoc(doc(db, "meta", "counter")).then((d) => { ctr = d.data() || {}; showCodePrev(); }).catch(() => { });
+  const showCodePrev = () => {
+    const ser = $("#series").value.trim();
+    const pfx = it.demo ? "EX" : prefixFor(ser) || (ser ? null : S.lists.prefix || "OT");
+    const el = $("#codePrev"); if (!el) return;
+    if (!isNew && it.code && pfx === it.code.split("-")[0]) { el.innerHTML = `รหัส: <b>${esc(it.code)}</b>`; return; }
+    if (!pfx) { el.innerHTML = `ซีรีส์ใหม่ "${esc(ser)}" — จะถามตัวย่อรหัสตอนกดบันทึก`; return; }
+    const nx = fmtCode(pfx, ctr["p_" + pfx] || 1);
+    el.innerHTML = isNew ? `รหัสที่จะได้: <b>${nx}</b> <span class="muted">(ออกจริงตอนกดบันทึก)</span>`
+      : `เปลี่ยนซีรีส์ → รหัสใหม่: <b>${nx}</b> <span class="muted">(รหัสเดิม ${esc(it.code)} ยังสแกนเจอ)</span>`;
+  };
+  $("#series").addEventListener("input", showCodePrev); showCodePrev();
   $("#boxWith").onchange = syncBox; syncBox();
   const onBoxFile = async (e) => {
     const file = e.target.files?.[0]; e.target.value = "";
@@ -656,7 +670,7 @@ async function saveItem(id, data, old, newPhoto, prevStatus, newBoxPhoto) {
       const cs = await tx.get(cRef);
       const cd = cs.exists() ? cs.data() : {};
       const seq = cd.next || 1;
-      const pfx = prefixFor(data.series) || S.lists.prefix || "OT";
+      const pfx = data.demo ? "EX" : prefixFor(data.series) || S.lists.prefix || "OT";
       const n = cd["p_" + pfx] || 1;
       const code = fmtCode(pfx, n);
       const ch = Math.floor((seq - 1) / CHUNK_SIZE);
@@ -689,7 +703,7 @@ async function saveItem(id, data, old, newPhoto, prevStatus, newBoxPhoto) {
   if (data.box === "yes" && (ob !== nb || old.boxWith !== data.boxWith)) notes.push("ย้ายกล่อง: " + (data.boxWith === false ? [data.boxRoom, data.boxCabinet, data.boxShelf].filter(Boolean).join(" / ") || "ไม่ระบุ" : "อยู่คู่กับตัวสินค้า"));
   // series changed → new code, remember old one
   let code = old.code, oc = old.oldCodes || s.oc || [];
-  const newPfx = prefixFor(data.series) || S.lists.prefix || "OT";
+  const newPfx = data.demo ? "EX" : prefixFor(data.series) || S.lists.prefix || "OT";
   if (code && newPfx !== code.split("-")[0]) {
     await runTransaction(db, async (tx) => {
       const cRef = doc(db, "meta", "counter"); const cd = (await tx.get(cRef)).data() || {};
@@ -956,7 +970,7 @@ const DEMO = [
 ];
 
 async function recodeAll() {
-  const items = [...S.items.values()].sort((a, b) => (a.seq || 0) - (b.seq || 0));
+  const items = [...S.items.values()].filter((s) => !s.dm).sort((a, b) => (a.seq || 0) - (b.seq || 0));
   if (!items.length) return toast("ยังไม่มีของเล่น");
   // make sure every series has a prefix
   for (const ser of [...new Set(items.map((s) => s.ser).filter(Boolean))]) {
@@ -994,21 +1008,18 @@ async function seedDemo() {
   if (!confirm(`ใส่ข้อมูลตัวอย่าง ${DEMO.length} ชิ้น (มีรูป) เพื่อดูหน้าตาแอป?\nลบทิ้งได้ทีหลังด้วยปุ่ม "ลบข้อมูลตัวอย่าง"`)) return;
   const btn = $("#seed"); btn.disabled = true;
   try {
-    const demoCodes = { "JDM Legends": "JDM", "Tomica Classic": "TC", "HG Series": "HG", "Space Heroes": "SH", "City": "CTY", "Airliners": "AL" };
-    const add = {}; const used = new Set(Object.values(S.lists.seriesCodes || {}));
-    for (const [k, v] of Object.entries(demoCodes)) if (!(S.lists.seriesCodes || {})[k] && !used.has(v)) add[k] = v;
-    if (Object.keys(add).length) { await setDoc(doc(db, "meta", "lists"), { seriesCodes: add }, { merge: true }); S.lists.seriesCodes = { ...(S.lists.seriesCodes || {}), ...add }; }
+    const X = (v) => (v ? `${v} ${DEMO_TAG}` : "");
     let i = 0;
     for (const [name, status, category, model, brand, series, year, price, kind, col, bg, loc] of DEMO) {
       btn.textContent = `กำลังใส่… ${++i}/${DEMO.length}`;
       const d = {
-        name, status, category, model, brand, series, year, price, value: null,
+        name, status, category: X(category), model, brand: X(brand), series: X(series), year, price, value: null,
         buyDate: status === "wish" ? "" : (i % 3 === 0 ? `${year}` : i % 3 === 1 ? `${year}-0${(i % 9) + 1}` : `${year}-0${(i % 9) + 1}-15`),
         soldDate: status === "sold" ? "2026-11-20" : "", soldPrice: status === "sold" ? Math.round(price * 1.6) : null, soldTo: status === "sold" ? "ขายออนไลน์ (ตัวอย่าง)" : "",
-        room: loc?.[0] || "", cabinet: loc?.[1] || "", shelf: loc?.[2] || "",
+        room: X(loc?.[0]), cabinet: X(loc?.[1]), shelf: X(loc?.[2]),
         notes: "ข้อมูลตัวอย่าง", demo: true,
         box: i % 3 === 0 ? "no" : "yes", hand: status === "sold" || i % 4 === 0 ? "used" : "new",
-        boxWith: i % 3 === 0 ? null : i % 2 === 0, boxRoom: i % 3 && i % 2 ? "ห้องเก็บของ" : "", boxCabinet: i % 3 && i % 2 ? "ชั้นวางกล่อง" : "", boxShelf: i % 3 && i % 2 ? "ชั้น " + ((i % 4) + 1) : "",
+        boxWith: i % 3 === 0 ? null : i % 2 === 0, boxRoom: i % 3 && i % 2 ? X("ห้องเก็บของ") : "", boxCabinet: i % 3 && i % 2 ? X("ชั้นวางกล่อง") : "", boxShelf: i % 3 && i % 2 ? X("ชั้น " + ((i % 4) + 1)) : "",
       };
       await saveItem(null, d, {}, drawToy(kind, col, bg), status, d.box === "yes" ? await drawBoxPic(col, bg, kind) : null);
       await addToLists(d);
@@ -1017,19 +1028,57 @@ async function seedDemo() {
   } catch (e) { toast("ใส่ไม่สำเร็จ: " + (e.code || e.message), 4000); btn.disabled = false; btn.textContent = "🧪 ใส่ข้อมูลตัวอย่าง"; }
 }
 
+const DEMO_TAG = "(ตัวอย่าง)";
+// values used by demo data before v2.1 (no tag) — removed only if no real item uses them
+const LEGACY_DEMO = {
+  categories: ["รถเหล็ก", "หุ่นยนต์", "ฟิกเกอร์", "ตัวต่อ", "เครื่องบิน"],
+  brands: ["Hot Wheels", "Tomica", "Bandai", "Funko", "LEGO", "Gemini Jets"],
+  series: ["JDM Legends", "Tomica Classic", "HG Series", "Space Heroes", "City", "Airliners"],
+  types: ["รถสปอร์ต", "รถบริการ", "โมเดลประกอบ", "ฟิกเกอร์", "ชุดตัวต่อ", "โมเดลเครื่องบิน"],
+  rooms: ["ห้องนอน", "ห้องนั่งเล่น", "ห้องเก็บของ"],
+  cabinets: ["ตู้ A", "ตู้ B", "ตู้ C", "ชั้นวางกล่อง"],
+  shelves: ["ชั้น 1", "ชั้น 2", "ชั้น 3", "ชั้น 4"],
+};
 async function unseedDemo() {
   const demo = [...S.items.values()].filter((s) => s.dm);
-  if (!demo.length) return toast("ไม่มีข้อมูลตัวอย่าง");
-  if (!confirm(`ลบข้อมูลตัวอย่าง ${demo.length} ชิ้น?`)) return;
+  if (!confirm(`ลบข้อมูลตัวอย่างออกจากฐานข้อมูลถาวร?\n• ของเล่นตัวอย่าง ${demo.length} ชิ้น พร้อมรูปและรูปกล่อง\n• ค่า "${DEMO_TAG}" ในรายการ หมวด/ซีรีส์/ยี่ห้อ/ที่เก็บ\n• รหัส QR ตู้/ชั้นของตัวอย่าง และตัวนับรหัส EX\nของจริงไม่ถูกแตะ`)) return;
   try {
-    const b = writeBatch(db);
-    for (const s of demo) {
-      b.delete(doc(db, "items", s.id)); b.delete(doc(db, "photos", s.id)); b.delete(doc(db, "thumbs", s.id));
-      b.delete(doc(db, "photos", s.id + "_b")); b.delete(doc(db, "thumbs", s.id + "_b"));
-      b.update(doc(db, "index", "c" + (s.ch || 0)), { [`items.${s.id}`]: deleteField() });
+    for (let i = 0; i < demo.length; i += 80) {
+      const b = writeBatch(db);
+      for (const s of demo.slice(i, i + 80)) {
+        b.delete(doc(db, "items", s.id)); b.delete(doc(db, "photos", s.id)); b.delete(doc(db, "thumbs", s.id));
+        b.delete(doc(db, "photos", s.id + "_b")); b.delete(doc(db, "thumbs", s.id + "_b"));
+        b.update(doc(db, "index", "c" + (s.ch || 0)), { [`items.${s.id}`]: deleteField() });
+      }
+      await b.commit();
     }
-    await b.commit(); toast("ลบข้อมูลตัวอย่างแล้ว");
-  } catch (e) { toast("ลบไม่สำเร็จ: " + e.code); }
+    // values still used by real items
+    const real = [...S.items.values()].filter((s) => !s.dm);
+    const usedBy = { categories: ["cat"], brands: ["br"], series: ["ser"], types: ["typ"], rooms: ["rm", "brm"], cabinets: ["cb", "bcb"], shelves: ["sh", "bsh"] };
+    const inUse = (k, v) => real.some((s) => usedBy[k].some((f) => s[f] === v));
+    const isDemoVal = (k, v) => String(v).includes(DEMO_TAG) || ((LEGACY_DEMO[k] || []).includes(v) && !inUse(k, v));
+    const L = JSON.parse(JSON.stringify(S.lists)), upd = {};
+    for (const k of Object.keys(usedBy)) {
+      const cur = Array.isArray(L[k]) ? L[k] : [];
+      const keep = cur.filter((v) => !isDemoVal(k, v));
+      if (keep.length !== cur.length) upd[k] = keep;
+    }
+    const sc = {};
+    for (const [ser, code] of Object.entries(L.seriesCodes || {})) if (isDemoVal("series", ser)) sc[ser] = deleteField();
+    if (Object.keys(sc).length) upd.seriesCodes = sc;
+    const lc = {};
+    for (const key of Object.keys(L.locCodes || {})) {
+      const [r, c, sh] = key.split("|");
+      const demoLoc = key.includes(DEMO_TAG) || ((r && isDemoVal("rooms", r)) || (c && isDemoVal("cabinets", c)) || (sh && isDemoVal("shelves", sh))) && !real.some((s) => [s.rm || "", s.cb || "", s.sh || ""].join("|") === key || [s.brm || "", s.bcb || "", s.bsh || ""].join("|") === key);
+      if (demoLoc) lc[key] = deleteField();
+    }
+    if (Object.keys(lc).length) upd.locCodes = lc;
+    if (Object.keys(upd).length) await setDoc(doc(db, "meta", "lists"), upd, { merge: true });
+    const cnt = { p_EX: deleteField() };
+    for (const [ser, code] of Object.entries(L.seriesCodes || {})) if (sc[ser] && !real.some((s) => (s.c || "").startsWith(code + "-"))) cnt["p_" + code] = deleteField();
+    await setDoc(doc(db, "meta", "counter"), cnt, { merge: true });
+    toast("ลบข้อมูลตัวอย่างออกจากฐานข้อมูลแล้ว");
+  } catch (e) { toast("ลบไม่สำเร็จ: " + (e.code || e.message), 4000); }
 }
 
 function exportCsv() {
@@ -1402,6 +1451,7 @@ const HELP = [
   ["🔢 รหัสสินค้า", `
     <p>รหัส = <b>ตัวย่อซีรีส์</b> + เลขลำดับในซีรีส์นั้น เช่น Transformers → <b>TF-0001, TF-0002…</b> · ไม่ระบุซีรีส์ → <b>OT-0001…</b> · กล่อง = รหัส + <b>-B</b></p>
     <ul>
+      <li><b>รหัสออกตอนกด 💾 บันทึก เท่านั้น</b> ในฟอร์มมีบรรทัด "รหัสที่จะได้" ให้ดูก่อน เปลี่ยนตามซีรีส์ที่พิมพ์ ยกเลิกฟอร์ม = ไม่เสียเลข</li>
       <li>พิมพ์ซีรีส์ใหม่ครั้งแรก แอปจะถามตัวย่อ 2–3 ตัว (เสนอให้แล้ว แก้ได้)</li>
       <li>แก้ตัวย่อได้ที่ ⚙️ ตั้งค่า → หัวข้อ "ซีรีส์" (มีผลกับของที่เพิ่มใหม่)</li>
       <li>เลขในรหัส = <b>ลำดับที่เพิ่มเข้าระบบ</b> ไม่ใช่จำนวนที่มี ขาย/ลบแล้วเลขนั้นไม่นำกลับมาใช้</li>
@@ -1451,7 +1501,8 @@ const HELP = [
       <li><b>ตัวย่อรหัสของที่ไม่ระบุซีรีส์</b> (ค่าเริ่มต้น OT) · ตัวย่อของแต่ละซีรีส์แก้ได้ในหัวข้อ "ซีรีส์"</li>
       <li><b>🔁 ออกรหัสใหม่ตามซีรีส์ทั้งหมด</b> ใช้ครั้งเดียวหรือเมื่ออยากจัดรหัสใหม่ รหัสเดิมยังสแกนเจอ</li>
       <li><b>Export CSV</b> ดาวน์โหลดข้อมูลทั้งหมดไว้สำรอง / เปิดใน Excel</li>
-      <li><b>🧪 ใส่ / 🧹 ลบข้อมูลตัวอย่าง</b> ลบเฉพาะข้อมูลตัวอย่าง ของจริงไม่หาย</li>
+      <li><b>🧪 ใส่ข้อมูลตัวอย่าง</b> แยกจากของจริงทั้งหมด: รหัส <b>EX-xxxx</b> และทุกค่าต่อท้าย "(ตัวอย่าง)" ไม่ปนกับซีรีส์/รายการจริง</li>
+      <li><b>🧹 ลบข้อมูลตัวอย่าง</b> ลบออกจากฐานข้อมูลถาวร: ของ รูป ค่า "(ตัวอย่าง)" ในรายการ QR ตู้/ชั้นตัวอย่าง และตัวนับ EX — ของจริงไม่ถูกแตะ</li>
       <li><b>รายการ</b> หมวดหมู่ ซีรีส์ ยี่ห้อ ห้อง ตู้ ชั้น เพิ่ม/ลบได้ (ลบจากรายการไม่ลบข้อมูลของเล่น)</li>
     </ul>`],
   ["❔ ปัญหาที่พบบ่อย", `
@@ -1463,6 +1514,7 @@ const HELP = [
     </ul>`],
 ];
 const CHANGELOG = [
+  ["2.1", "ข้อมูลตัวอย่างแยกขาด (รหัส EX-, ค่าต่อท้าย \"(ตัวอย่าง)\") · ปุ่มลบตัวอย่างล้างจากฐานข้อมูลถาวร · แสดงรหัสที่จะได้ในฟอร์ม"],
   ["2.0", "รหัสสินค้าตามซีรีส์ (เช่น TF-0001) · ตั้งตัวย่อซีรีส์ · ออกรหัสใหม่ทั้งหมด · รหัสเดิมยังสแกนเจอ · เรียงตามรหัส"],
   ["1.9", "เพิ่มคู่มือการใช้งาน (หน้านี้) ปุ่ม ❓ มุมขวาบน"],
   ["1.8", "ข้อมูลสินค้า: หมวดหมู่ / ซีรีส์ (แฟรนไชส์) / ชื่อ / ยี่ห้อ / เลขรุ่น · ตัดช่องประเภท · ค้นหาด้วยเลขรุ่น · กล่องสรุปซีรีส์"],
