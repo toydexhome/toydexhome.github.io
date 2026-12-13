@@ -9,7 +9,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const APP_VERSION = "4.6";
+const APP_VERSION = "4.7";
 const EDITORS = ["rerk.th@gmail.com", "sasiporn.yanil@gmail.com"];
 const CHUNK_SIZE = 1500;
 const STATUS = { owned: "มีในคลัง", wish: "Wish list", sold: "ขายแล้ว" };
@@ -37,7 +37,7 @@ const S = {
   lists: { categories: [], types: [], lines: [], brands: [], series: [], seriesTotal: {}, prefix: "OT", places: {}, placeNext: {} },
   items: new Map(),           // id -> summary
   ready: false,
-  f: { q: "", status: "all", cat: "", br: "", ser: "", pl: "", ps: "", bx: "", hd: "", sort: "new" },
+  f: { q: "", status: "all", cat: "", br: "", ser: "", ln: "", pl: "", ps: "", bx: "", hd: "", sort: "new" },
   unsub: [],
 };
 const thumbCache = new Map(); // id -> {v, d}
@@ -146,7 +146,7 @@ function filtered() {
   const f = S.f, q = f.q.trim().toLowerCase();
   let arr = [...S.items.values()].filter((s) => {
     if (f.status !== "all" && s.st !== f.status) return false;
-    for (const k of ["cat", "br", "ser"]) if (f[k] && s[k] !== f[k]) return false;
+    for (const k of ["ser", "cat", "ln", "br"]) if (f[k] && s[k] !== f[k]) return false;
     if (f.pl === "-") { if (s.st !== "owned" || s.pl) return false; }
     else if (f.pl && !itemIn(s) && !boxIn(s)) return false;
     for (const k of ["bx", "hd"]) if (f[k] && (f[k] === "none" ? !!s[k] : s[k] !== f[k])) return false;
@@ -166,10 +166,21 @@ function filtered() {
   return arr.sort(by);
 }
 
+// series → category → type (ประเภท) are related: lower levels only offer values that exist under the chosen upper level
+const LVL = { ser: "series", cat: "categories", ln: "lines", br: "brands" };
+function relatedVals(key, conds) {
+  const c = Object.entries(conds).filter(([, v]) => v);
+  if (!c.length) return S.lists[LVL[key]] || [];
+  const set = new Set();
+  for (const s of S.items.values()) if (s[key] && c.every(([k, v]) => s[k] === v)) set.add(s[key]);
+  return [...set].sort((a, b) => a.localeCompare(b, "th"));
+}
 function opts(key, sel, label) {
+  const f = S.f, conds = key === "cat" ? { ser: f.ser } : key === "ln" ? { ser: f.ser, cat: f.cat } : {};
+  const vals = relatedVals(key, conds);
+  if (sel && !vals.includes(sel)) vals.unshift(sel);
   return `<select data-f="${key}"><option value="">${label}: ทั้งหมด</option>` +
-    (S.lists[{ cat: "categories", br: "brands", ser: "series" }[key]] || [])
-      .map((v) => `<option ${v === sel ? "selected" : ""}>${esc(v)}</option>`).join("") + `</select>`;
+    vals.map((v) => `<option ${v === sel ? "selected" : ""}>${esc(v)}</option>`).join("") + `</select>`;
 }
 
 function renderList(keepScroll) {
@@ -186,8 +197,8 @@ function renderList(keepScroll) {
         <button class="chip" id="more">ตัวกรอง ▾</button>
       </div>
       <div class="filters ${S._showF ? "" : "hidden"}" id="filters">
-        ${opts("cat", f.cat, "หมวด")}${opts("ser", f.ser, "ซีรีส์")}
-        ${opts("br", f.br, "ยี่ห้อ")}
+        ${opts("ser", f.ser, "ซีรีส์")}${opts("cat", f.cat, "หมวด")}
+        ${opts("ln", f.ln, "ประเภท")}${opts("br", f.br, "ยี่ห้อ")}
         <select data-f="pl"><option value="">ที่เก็บ: ทั้งหมด</option><option value="-" ${f.pl === "-" ? "selected" : ""}>ยังไม่ระบุที่เก็บ</option>${placeCodes().map((c) => `<option value="${c}" ${f.pl === c ? "selected" : ""}>${esc(placeIcon(c) + " " + placeName(c))}</option>`).join("")}</select>
         ${f.pl && (placeOf(f.pl)?.sh || 0) > 0 ? `<select data-f="ps"><option value="">ทุกชั้น</option>${Array.from({ length: placeOf(f.pl).sh }, (_, i) => `<option value="${i + 1}" ${String(f.ps) === String(i + 1) ? "selected" : ""}>ชั้น ${i + 1}</option>`).join("")}</select>` : ""}
         <select data-f="bx"><option value="">กล่อง: ทั้งหมด</option>${[...Object.entries(BOX), ["none", "ไม่ระบุ"]].map(([v, t]) => `<option value="${v}" ${f.bx === v ? "selected" : ""}>${t}</option>`).join("")}</select>
@@ -206,7 +217,7 @@ function renderList(keepScroll) {
   view().querySelectorAll("[data-st]").forEach((b) => (b.onclick = () => { f.status = b.dataset.st; renderList(); }));
   $("#clrLoc") && ($("#clrLoc").onclick = () => { f.pl = f.ps = ""; renderList(); });
   $("#more").onclick = () => { S._showF = !S._showF; $("#filters").classList.toggle("hidden"); };
-  view().querySelectorAll("select[data-f]").forEach((s) => (s.onchange = () => { f[s.dataset.f] = s.value; if (s.dataset.f === "pl") { f.ps = ""; renderList(); } else drawGrid(); }));
+  view().querySelectorAll("select[data-f]").forEach((s) => (s.onchange = () => { f[s.dataset.f] = s.value; if (s.dataset.f === "pl") { f.ps = ""; renderList(); } else if (s.dataset.f === "ser") { f.cat = f.ln = ""; renderList(); } else if (s.dataset.f === "cat") { f.ln = ""; renderList(); } else drawGrid(); }));
   drawGrid();
   if (keepScroll) window.scrollTo(0, y);
 }
@@ -549,7 +560,7 @@ async function renderDetail(id, focusBox) {
       <div class="muted small" style="margin-top:12px;font-weight:700">${esc(it.code)}${(it.oldCodes || []).length ? ` <span style="font-weight:400">(รหัสเดิม ${esc(it.oldCodes.join(", "))})</span>` : ""}</div>
       <h2 style="margin-top:2px">${esc(it.name)}</h2>
       <dl class="kv">
-        ${row("หมวดหมู่", esc(it.category))}${row("ซีรีส์", esc(it.series))}${row("ประเภท", esc(it.line))}${(it.qty || 1) > 1 ? row("จำนวน", `${it.qty} ชิ้น`) : ""}
+        ${row("ซีรีส์", esc(it.series))}${row("หมวดหมู่", esc(it.category))}${row("ประเภท", esc(it.line))}${(it.qty || 1) > 1 ? row("จำนวน", `${it.qty} ชิ้น`) : ""}
         ${row("ยี่ห้อ", esc(it.brand))}${row("เลขรุ่น", esc(it.model))}${row("ปีที่ออก", esc(it.year))}
         ${row("กล่อง", BOX[it.box] || "ไม่ระบุ")}${row("สภาพ", HAND[it.hand] || "ไม่ระบุ")}
         ${it.status === "owned" ? row("ที่เก็บ", locHtml) : ""}
@@ -654,6 +665,17 @@ function readPdate(id) {
 }
 
 // ---------- form ----------
+// form suggestions: values found under the chosen series (and category) first, then the rest
+function relDatalist() {
+  const ser = $("#series")?.value.trim(), cat = $("#category")?.value.trim();
+  const fill = (id, key, lk, conds) => {
+    const el = document.getElementById(id); if (!el) return;
+    const top = relatedVals(key, conds), rest = (S.lists[lk] || []).filter((v) => !top.includes(v));
+    el.innerHTML = [...top, ...rest].map((v) => `<option value="${esc(v)}">`).join("");
+  };
+  fill("dlc", "cat", "categories", { ser });
+  fill("dll", "ln", "lines", { ser, cat });
+}
 function dl(id, key) {
   return `<datalist id="${id}">${(S.lists[key] || []).map((v) => `<option value="${esc(v)}">`).join("")}</datalist>`;
 }
@@ -717,8 +739,8 @@ async function renderForm(id) {
       </div>
 
       <div class="row">
-        <div><label>หมวดหมู่</label><input id="category" list="dlc" value="${v("category")}" placeholder="เช่น หุ่นยนต์">${dl("dlc", "categories")}</div>
         <div><label>ซีรีส์</label><input id="series" list="dls" value="${v("series")}" placeholder="เช่น Transformers">${dl("dls", "series")}</div>
+        <div><label>หมวดหมู่</label><input id="category" list="dlc" value="${v("category")}" placeholder="เช่น หุ่นยนต์">${dl("dlc", "categories")}</div>
       </div>
       <label>ประเภท <span class="muted">(ไลน์ย่อยของซีรีส์ ไม่บังคับ)</span></label><input id="line" list="dll" value="${v("line")}" placeholder="เช่น Masterpiece / Studio Series">${dl("dll", "lines")}
       <div class="codeprev" id="codePrev"></div>
@@ -792,6 +814,7 @@ async function renderForm(id) {
       : `เปลี่ยนซีรีส์ → รหัสใหม่: <b>${nx}</b> <span class="muted">(รหัสเดิม ${esc(it.code)} ยังสแกนเจอ)</span>`;
   };
   $("#series").addEventListener("input", showCodePrev); showCodePrev();
+  $("#series").addEventListener("change", relDatalist); $("#category").addEventListener("change", relDatalist); relDatalist();
   $("#boxWith").onchange = syncBox; syncBox();
   const onBoxFile = async (e) => {
     const file = e.target.files?.[0]; e.target.value = "";
@@ -1995,7 +2018,8 @@ const HELP = [
       <li><b>สถานะ</b> มีในคลัง · Wish list (อยากได้) · ขายแล้ว</li>
       <li><b>มูลค่าประเมิน</b> ไม่บังคับ แสดงในการ์ดรายการใต้ราคา และในหน้ารายละเอียด</li>
       <li><b>กล่อง</b> มีกล่อง / ไม่มีกล่อง · <b>สภาพ</b> มือหนึ่ง / มือสอง (กดซ้ำ = ไม่ระบุ)</li>
-      <li><b>หมวดหมู่</b> ชนิดของเล่น เช่น หุ่นยนต์ · <b>ซีรีส์</b> แฟรนไชส์ เช่น Transformers · <b>ประเภท</b> ไลน์ย่อยของซีรีส์ เช่น Masterpiece / Studio Series (ไม่บังคับ)</li>
+      <li>เรียงเป็นแม่-ลูก: <b>ซีรีส์</b> (แฟรนไชส์ เช่น Transformers) → <b>หมวดหมู่</b> (เช่น หุ่นยนต์) → <b>ประเภท</b> · ตัวกรองและคำแนะนำในฟอร์มจะเสนอเฉพาะค่าที่มีอยู่จริงใต้ซีรีส์/หมวดที่เลือก เปลี่ยนซีรีส์แล้วหมวดและประเภทจะล้างเอง</li>
+      <li><b>ซีรีส์</b> แฟรนไชส์ เช่น Transformers · <b>ประเภท</b> ไลน์ย่อยของซีรีส์ เช่น Masterpiece / Studio Series (ไม่บังคับ)</li>
       <li><b>จำนวน</b> ของรหัสเดียวกันมีหลายชิ้น ใส่จำนวนได้ (เริ่มที่ 1) ทุกชิ้นใช้ QR ที่เก็บ สภาพ และกล่องเดียวกัน · มูลค่ารวมคิด มูลค่าประเมิน × จำนวน</li>
       <li><b>ชื่อสินค้า</b> ชื่อเต็มรวมชื่อตัวละคร/คลาส เช่น Masterpiece Optimus Prime</li>
       <li><b>ยี่ห้อ</b> เช่น Takara Tomy · <b>เลขรุ่น</b> รหัสบนกล่อง เช่น MP-44 · <b>ปีที่ออก</b> ค.ศ.</li>
@@ -2110,6 +2134,7 @@ const HELP = [
     </ul>`],
 ];
 const CHANGELOG = [
+  ["4.7", "ซีรีส์ → หมวดหมู่ → ประเภท สัมพันธ์กันแบบแม่-ลูก: ตัวกรองและคำแนะนำในฟอร์มแสดงเฉพาะค่าที่เข้ากัน · เรียงลำดับใหม่ทั้งฟอร์ม หน้าของเล่น และตัวกรอง · เพิ่มตัวกรองประเภท"],
   ["4.6", "ลบปุ่มใส่/ลบข้อมูลตัวอย่างออกจากหน้าตั้งค่า"],
   ["4.5", "ที่เก็บแบบใหม่ 🔖 จุดวาง พิมพ์ชื่อเอง (เช่น โต๊ะทำงาน ชั้นวางหน้าทีวี) มี QR และใส่ชั้นได้"],
   ["4.4", "ของที่ไม่มีกล่อง ใส่รูปกล่องเป็นรูปอ้างอิงได้ (ไม่มี QR / ที่เก็บกล่อง ไม่นับเป็นกล่องในสต๊อก)"],
