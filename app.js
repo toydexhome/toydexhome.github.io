@@ -9,7 +9,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const APP_VERSION = "2.5";
+const APP_VERSION = "2.6";
 const EDITORS = ["rerk.th@gmail.com", "sasiporn.yanil@gmail.com"];
 const CHUNK_SIZE = 1500;
 const STATUS = { owned: "มีในคลัง", wish: "Wish list", sold: "ขายแล้ว" };
@@ -1533,6 +1533,7 @@ const HELP = [
     </ul>`],
 ];
 const CHANGELOG = [
+  ["2.6", "ข้อความใต้ชื่อแอปเปลี่ยนเป็น \"สร้างด้วยความรักภรรยา ❤\""],
   ["2.5", "แสดงชื่อเล่นแทนอีเมล (ฤกษ์ / โอ๊ต) ทั้งหัวแอปและประวัติ · หัวแอปไม่ล้นจอแคบ"],
   ["2.4", "ข้อความใต้ชื่อแอป: แอปที่สร้างด้วยความรักภรรยา ❤"],
   ["2.3", "หัวแอปใหม่: ไอคอนแอปหน้าชื่อ ToyDex · แสดงชื่อผู้ใช้แบบสั้น · ปุ่ม ? ชิดขวาสุด"],
