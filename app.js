@@ -9,14 +9,14 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const APP_VERSION = "1.7";
+const APP_VERSION = "1.8";
 const EDITORS = ["rerk.th@gmail.com", "sasiporn.yanil@gmail.com"];
 const CHUNK_SIZE = 1500;
 const STATUS = { owned: "มีในคลัง", wish: "Wish list", sold: "ขายแล้ว" };
 const BOX = { yes: "มีกล่อง", no: "ไม่มีกล่อง" };
 const HAND = { new: "มือหนึ่ง", used: "มือสอง" };
 const LIST_KEYS = {
-  categories: "หมวดหมู่", types: "ประเภท", brands: "ยี่ห้อ", series: "ซีรีส์/คอลเลกชัน",
+  categories: "หมวดหมู่", series: "ซีรีส์", brands: "ยี่ห้อ",
   rooms: "ห้อง/โซน", cabinets: "ตู้", shelves: "ชั้น"
 };
 
@@ -35,7 +35,7 @@ const S = {
   lists: { categories: [], types: [], brands: [], series: [], rooms: [], cabinets: [], shelves: [], seriesTotal: {}, prefix: "OT" },
   items: new Map(),           // id -> summary
   ready: false,
-  f: { q: "", status: "all", cat: "", typ: "", br: "", ser: "", rm: "", cb: "", sh: "", bx: "", hd: "", sort: "new" },
+  f: { q: "", status: "all", cat: "", br: "", ser: "", rm: "", cb: "", sh: "", bx: "", hd: "", sort: "new" },
   unsub: [],
 };
 const thumbCache = new Map(); // id -> {v, d}
@@ -122,10 +122,10 @@ function route() {
     if (it) location.replace("#/item/" + it.id + (isBox ? "/box" : "")); else view().innerHTML = `<div class="center">ไม่พบรหัส ${esc(code)}<br><a href="#/">กลับหน้ารายการ</a></div>`; return; }
   if (p1 === "l" && p2) { const code = decodeURIComponent(p2).toUpperCase(); const key = Object.keys(S.lists.locCodes || {}).find((k) => S.lists.locCodes[k] === code);
     if (!key) { view().innerHTML = `<div class="center">ไม่พบที่เก็บรหัส ${esc(code)}<br><a href="#/">กลับหน้ารายการ</a></div>`; return; }
-    const [r, c, sh] = key.split("|"); Object.assign(S.f, { q: "", status: "all", cat: "", typ: "", br: "", ser: "", bx: "", hd: "", rm: r, cb: c, sh });
+    const [r, c, sh] = key.split("|"); Object.assign(S.f, { q: "", status: "all", cat: "", br: "", ser: "", bx: "", hd: "", rm: r, cb: c, sh });
     S._showF = true; location.replace("#/"); return; }
   if (p1 === "loc") { const parts = h.split("/").slice(2).map((x) => { const d = decodeURIComponent(x || ""); return d === "-" ? "" : d; });
-    Object.assign(S.f, { q: "", status: "all", cat: "", typ: "", br: "", ser: "", bx: "", hd: "", rm: parts[0] || "", cb: parts[1] || "", sh: parts[2] || "" });
+    Object.assign(S.f, { q: "", status: "all", cat: "", br: "", ser: "", bx: "", hd: "", rm: parts[0] || "", cb: parts[1] || "", sh: parts[2] || "" });
     S._showF = true; location.replace("#/"); return; }
   if (p1 === "scan") { on("scan"); renderScan(); return; }
   if (p1 && p1.startsWith("labels")) { on("labels"); renderLabels(); return; }
@@ -141,11 +141,11 @@ function filtered() {
   const f = S.f, q = f.q.trim().toLowerCase();
   let arr = [...S.items.values()].filter((s) => {
     if (f.status !== "all" && s.st !== f.status) return false;
-    for (const k of ["cat", "typ", "br", "ser"]) if (f[k] && s[k] !== f[k]) return false;
+    for (const k of ["cat", "br", "ser"]) if (f[k] && s[k] !== f[k]) return false;
     if ((f.rm || f.cb || f.sh) && !itemAt(s) && !boxAt(s)) return false;
     for (const k of ["bx", "hd"]) if (f[k] && (f[k] === "none" ? !!s[k] : s[k] !== f[k])) return false;
     if (q) {
-      const hay = [s.c, s.n, s.br, s.ser, s.cat, s.typ, s.yr].join(" ").toLowerCase();
+      const hay = [s.c, s.n, s.br, s.ser, s.cat, s.mn, s.yr].join(" ").toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -162,7 +162,7 @@ function filtered() {
 
 function opts(key, sel, label) {
   return `<select data-f="${key}"><option value="">${label}: ทั้งหมด</option>` +
-    (S.lists[{ cat: "categories", typ: "types", br: "brands", ser: "series", rm: "rooms", cb: "cabinets", sh: "shelves" }[key]] || [])
+    (S.lists[{ cat: "categories", br: "brands", ser: "series", rm: "rooms", cb: "cabinets", sh: "shelves" }[key]] || [])
       .map((v) => `<option ${v === sel ? "selected" : ""}>${esc(v)}</option>`).join("") + `</select>`;
 }
 
@@ -180,8 +180,8 @@ function renderList(keepScroll) {
         <button class="chip" id="more">ตัวกรอง ▾</button>
       </div>
       <div class="filters ${S._showF ? "" : "hidden"}" id="filters">
-        ${opts("cat", f.cat, "หมวด")}${opts("typ", f.typ, "ประเภท")}
-        ${opts("br", f.br, "ยี่ห้อ")}${opts("ser", f.ser, "ซีรีส์")}
+        ${opts("cat", f.cat, "หมวด")}${opts("ser", f.ser, "ซีรีส์")}
+        ${opts("br", f.br, "ยี่ห้อ")}
         ${opts("rm", f.rm, "ห้อง")}${opts("cb", f.cb, "ตู้")}
         ${opts("sh", f.sh, "ชั้น")}
         <select data-f="bx"><option value="">กล่อง: ทั้งหมด</option>${[...Object.entries(BOX), ["none", "ไม่ระบุ"]].map(([v, t]) => `<option value="${v}" ${f.bx === v ? "selected" : ""}>${t}</option>`).join("")}</select>
@@ -247,12 +247,10 @@ function drawGrid() {
   const sb = $("#seriesBox");
   if (f.ser) {
     const all = [...S.items.values()].filter((s) => s.ser === f.ser);
-    const own = all.filter((s) => s.st === "owned").length, wish = all.filter((s) => s.st === "wish").length;
-    const total = S.lists.seriesTotal[f.ser] || 0;
+    const ownL = all.filter((s) => s.st === "owned"), wish = all.filter((s) => s.st === "wish").length, sold = all.filter((s) => s.st === "sold").length;
+    const v = ownL.reduce((t, s) => t + (s.val ?? s.pr ?? 0), 0);
     sb.innerHTML = `<div class="card"><b>${esc(f.ser)}</b>
-      <div class="progress"><div style="width:${total ? Math.min(100, (own / total) * 100) : 0}%"></div></div>
-      <div class="small">มีแล้ว <b>${own}</b>${total ? ` / ${total} · ขาดอีก ${Math.max(0, total - own)}` : ""} · Wish list ${wish}
-      ${total ? "" : `<br><span class="muted">ตั้งจำนวนทั้งหมดของซีรีส์ได้ในหน้าตั้งค่า</span>`}</div></div>`;
+      <div class="small" style="margin-top:6px">มีแล้ว <b>${ownL.length}</b> ตัว · Wish list <b>${wish}</b> · ขายแล้ว <b>${sold}</b> · มูลค่าในคลัง <b>${money(v)}</b></div></div>`;
   } else sb.innerHTML = "";
   const val = arr.filter((s) => s.st === "owned").reduce((t, s) => t + (s.val ?? s.pr ?? 0), 0);
   $("#stats").innerHTML = `<span>${arr.length} ชิ้น</span><span>มูลค่าในคลัง ${money(val)}</span>`;
@@ -317,8 +315,8 @@ async function renderDetail(id, focusBox) {
       <div class="muted small" style="margin-top:12px;font-weight:700">${esc(it.code)}</div>
       <h2 style="margin-top:2px">${esc(it.name)}</h2>
       <dl class="kv">
-        ${row("หมวดหมู่", esc(it.category))}${row("ประเภท", esc(it.type))}${row("ยี่ห้อ", esc(it.brand))}
-        ${row("ซีรีส์", esc(it.series))}${row("ปีที่ออก", esc(it.year))}
+        ${row("หมวดหมู่", esc(it.category))}${row("ซีรีส์", esc(it.series))}
+        ${row("ยี่ห้อ", esc(it.brand))}${row("เลขรุ่น", esc(it.model))}${row("ปีที่ออก", esc(it.year))}
         ${row("กล่อง", BOX[it.box] || "ไม่ระบุ")}${row("สภาพ", HAND[it.hand] || "ไม่ระบุ")}
         ${it.status === "owned" ? row("ที่เก็บ", "📍 " + esc(loc || "ยังไม่ระบุ")) : ""}
         ${hasBox && it.status !== "wish" ? row("ที่เก็บกล่อง", "📦 " + esc(bLoc)) : ""}
@@ -484,16 +482,16 @@ async function renderForm(id) {
         </div>
       </div>
 
-      <label>ชื่อสินค้า *</label><input id="name" value="${v("name")}" placeholder="เช่น ชื่อรุ่น / ชื่อตัวละคร">
       <div class="row">
-        <div><label>หมวดหมู่</label><input id="category" list="dlc" value="${v("category")}">${dl("dlc", "categories")}</div>
-        <div><label>ประเภท</label><input id="type" list="dlt" value="${v("type")}">${dl("dlt", "types")}</div>
+        <div><label>หมวดหมู่</label><input id="category" list="dlc" value="${v("category")}" placeholder="เช่น หุ่นยนต์">${dl("dlc", "categories")}</div>
+        <div><label>ซีรีส์</label><input id="series" list="dls" value="${v("series")}" placeholder="เช่น Transformers">${dl("dls", "series")}</div>
       </div>
+      <label>ชื่อสินค้า *</label><input id="name" value="${v("name")}" placeholder="เช่น Masterpiece Optimus Prime">
       <div class="row">
-        <div><label>ยี่ห้อ</label><input id="brand" list="dlb" value="${v("brand")}">${dl("dlb", "brands")}</div>
-        <div><label>ปีที่ออก</label><input id="year" type="number" inputmode="numeric" value="${v("year")}" placeholder="ค.ศ."></div>
+        <div><label>ยี่ห้อ</label><input id="brand" list="dlb" value="${v("brand")}" placeholder="เช่น Takara Tomy">${dl("dlb", "brands")}</div>
+        <div><label>เลขรุ่น</label><input id="model" value="${v("model")}" placeholder="เช่น MP-44" autocapitalize="characters"></div>
       </div>
-      <label>ซีรีส์ / คอลเลกชัน</label><input id="series" list="dls" value="${v("series")}">${dl("dls", "series")}
+      <label>ปีที่ออก</label><input id="year" type="number" inputmode="numeric" value="${v("year")}" placeholder="ค.ศ. เช่น 2019">
 
       <div id="buyBox">
         <h3 id="priceTitle">การซื้อ</h3>
@@ -576,7 +574,7 @@ async function renderForm(id) {
       boxRoom: box === "yes" && !$("#boxWith").checked ? g("boxRoom") : "",
       boxCabinet: box === "yes" && !$("#boxWith").checked ? g("boxCabinet") : "",
       boxShelf: box === "yes" && !$("#boxWith").checked ? g("boxShelf") : "",
-      category: g("category"), type: g("type"), brand: g("brand"), series: g("series"),
+      category: g("category"), brand: g("brand"), series: g("series"), model: g("model"),
       year: num(g("year")), price: num(g("price")), value: num(g("value")),
       buyDate: status === "wish" ? "" : readPdate("buyDate"),
       soldDate: status === "sold" ? readPdate("soldDate") : "", soldPrice: status === "sold" ? num(g("soldPrice")) : null, soldTo: status === "sold" ? g("soldTo") : "",
@@ -602,7 +600,7 @@ function summaryOf(d, code, seq, ch, pv, bpv) {
     c: code, seq, ch, n: d.name, st: d.status,
     bx: d.box || null, hd: d.hand || null,
     bw: d.box === "yes" ? (d.boxWith === false ? 0 : 1) : null,
-    brm: d.boxRoom || null, bcb: d.boxCabinet || null, bsh: d.boxShelf || null, bpv: d.box === "yes" ? bpv || 0 : 0, cat: d.category || null, typ: d.type || null, br: d.brand || null, ser: d.series || null,
+    brm: d.boxRoom || null, bcb: d.boxCabinet || null, bsh: d.boxShelf || null, bpv: d.box === "yes" ? bpv || 0 : 0, cat: d.category || null, br: d.brand || null, ser: d.series || null, mn: d.model || null,
     yr: d.year ?? null, pr: d.price ?? null, val: d.value ?? null, sp: d.soldPrice ?? null,
     rm: d.room || null, cb: d.cabinet || null, sh: d.shelf || null, pv: pv || 0, u: Date.now(), dm: d.demo ? 1 : 0,
   };
@@ -668,7 +666,7 @@ async function saveItem(id, data, old, newPhoto, prevStatus, newBoxPhoto) {
 }
 
 async function addToLists(d) {
-  const map = { categories: [d.category], types: [d.type], brands: [d.brand], series: [d.series], rooms: [d.room, d.boxRoom], cabinets: [d.cabinet, d.boxCabinet], shelves: [d.shelf, d.boxShelf] };
+  const map = { categories: [d.category], brands: [d.brand], series: [d.series], rooms: [d.room, d.boxRoom], cabinets: [d.cabinet, d.boxCabinet], shelves: [d.shelf, d.boxShelf] };
   const upd = {};
   for (const [k, vals] of Object.entries(map)) { const nv = [...new Set(vals.filter((v) => v && !S.lists[k].includes(v)))]; if (nv.length) upd[k] = arrayUnion(...nv); }
   if (Object.keys(upd).length) await setDoc(doc(db, "meta", "lists"), upd, { merge: true });
@@ -780,7 +778,7 @@ function renderSettings() {
   const block = (k) => `
     <div class="card listedit">
       <h3 style="margin-top:0">${LIST_KEYS[k]} <span class="muted small">(${L[k].length})</span></h3>
-      <div>${L[k].map((v) => `<span class="chip">${esc(v)}${k === "series" ? ` <input type="number" min="0" data-total="${esc(v)}" value="${L.seriesTotal[v] ?? ""}" placeholder="จำนวน" style="width:72px;padding:4px 6px">` : ""} <b data-del="${k}" data-v="${esc(v)}">×</b></span>`).join("") || `<span class="muted small">ยังไม่มี</span>`}</div>
+      <div>${L[k].map((v) => `<span class="chip">${esc(v)} <b data-del="${k}" data-v="${esc(v)}">×</b></span>`).join("") || `<span class="muted small">ยังไม่มี</span>`}</div>
       <div class="row" style="margin-top:8px"><input placeholder="เพิ่ม${LIST_KEYS[k]}" data-addin="${k}"><button class="btn" style="flex:none" data-add="${k}">เพิ่ม</button></div>
     </div>`;
   view().innerHTML = `
@@ -798,7 +796,7 @@ function renderSettings() {
         <button class="btn" id="seed">🧪 ใส่ข้อมูลตัวอย่าง</button>
         <button class="btn" id="unseed">🧹 ลบข้อมูลตัวอย่าง</button>
       </div>
-      <p class="muted small">ทั้งหมด ${S.items.size} ชิ้น · ซีรีส์: ใส่จำนวนตัวทั้งหมดเพื่อใช้ทำ checklist</p>
+      <p class="muted small">ทั้งหมด ${S.items.size} ชิ้น</p>
     </div>
     ${Object.keys(LIST_KEYS).map(block).join("")}`;
   $("#logout").onclick = () => signOut(auth);
@@ -815,12 +813,9 @@ function renderSettings() {
   }));
   view().querySelectorAll("[data-del]").forEach((b) => (b.onclick = async () => {
     const k = b.dataset.del, val = b.dataset.v;
-    const used = [...S.items.values()].filter((s) => s[{ categories: "cat", types: "typ", brands: "br", series: "ser", rooms: "rm", cabinets: "cb", shelves: "sh" }[k]] === val).length;
+    const used = [...S.items.values()].filter((s) => s[{ categories: "cat", brands: "br", series: "ser", rooms: "rm", cabinets: "cb", shelves: "sh" }[k]] === val).length;
     if (!confirm(`ลบ "${val}" ออกจากรายการ?${used ? `\n(มีของเล่น ${used} ชิ้นใช้ค่านี้อยู่ ข้อมูลของชิ้นนั้นจะไม่ถูกลบ)` : ""}`)) return;
     await setDoc(doc(db, "meta", "lists"), { [k]: S.lists[k].filter((x) => x !== val) }, { merge: true });
-  }));
-  view().querySelectorAll("[data-total]").forEach((inp) => (inp.onchange = async () => {
-    await setDoc(doc(db, "meta", "lists"), { seriesTotal: { [inp.dataset.total]: num(inp.value) } }, { merge: true }); toast("บันทึกจำนวนแล้ว");
   }));
   $("#csv").onclick = exportCsv;
   $("#seed").onclick = seedDemo;
@@ -883,18 +878,18 @@ function drawToy(kind, color, bg) {
 }
 
 const DEMO = [
-  ["Skyline GT-R R34", "owned", "รถเหล็ก", "รถสปอร์ต", "Hot Wheels", "JDM Legends", 2023, 120, "car", "#e03131", "#ffe3e3", ["ห้องนอน", "ตู้ A", "ชั้น 1"]],
-  ["Supra MK4", "owned", "รถเหล็ก", "รถสปอร์ต", "Hot Wheels", "JDM Legends", 2022, 120, "car", "#f08c00", "#fff4e6", ["ห้องนอน", "ตู้ A", "ชั้น 1"]],
-  ["Civic Type R EK9", "wish", "รถเหล็ก", "รถสปอร์ต", "Hot Wheels", "JDM Legends", 2024, 150, "car", "#f8f9fa", "#e7f5ff", null],
-  ["RX-7 FD", "sold", "รถเหล็ก", "รถสปอร์ต", "Hot Wheels", "JDM Legends", 2021, 100, "car", "#1971c2", "#e7f5ff", null],
-  ["รถดับเพลิง No.41", "owned", "รถเหล็ก", "รถบริการ", "Tomica", "Tomica Classic", 2020, 199, "car", "#c92a2a", "#fff5f5", ["ห้องนอน", "ตู้ A", "ชั้น 2"]],
-  ["รถตำรวจ Crown", "owned", "รถเหล็ก", "รถบริการ", "Tomica", "Tomica Classic", 2019, 199, "car", "#343a40", "#f1f3f5", ["ห้องนอน", "ตู้ A", "ชั้น 2"]],
-  ["หุ่นยนต์ฮีโร่สีน้ำเงิน", "owned", "หุ่นยนต์", "โมเดลประกอบ", "Bandai", "HG Series", 2018, 850, "robot", "#4c6ef5", "#edf2ff", ["ห้องนั่งเล่น", "ตู้ B", "ชั้น 3"]],
-  ["หุ่นยนต์นักรบสีแดง", "wish", "หุ่นยนต์", "โมเดลประกอบ", "Bandai", "HG Series", 2020, 900, "robot", "#e03131", "#fff5f5", null],
-  ["ฟิกเกอร์นักบินอวกาศ", "owned", "ฟิกเกอร์", "ฟิกเกอร์", "Funko", "Space Heroes", 2021, 590, "figure", "#f8f9fa", "#e3fafc", ["ห้องนั่งเล่น", "ตู้ B", "ชั้น 1"]],
-  ["ฟิกเกอร์นักผจญภัย", "sold", "ฟิกเกอร์", "ฟิกเกอร์", "Funko", "Space Heroes", 2020, 590, "figure", "#2f9e44", "#ebfbee", null],
-  ["ชุดตัวต่อบ้านในเมือง", "owned", "ตัวต่อ", "ชุดตัวต่อ", "LEGO", "City", 2022, 1290, "blocks", "#e03131", "#fff9db", ["ห้องเก็บของ", "ตู้ C", "ชั้น 1"]],
-  ["เครื่องบินโดยสาร 1:400", "owned", "เครื่องบิน", "โมเดลเครื่องบิน", "Gemini Jets", "Airliners", 2019, 1500, "plane", "#1864ab", "#e7f5ff", ["ห้องเก็บของ", "ตู้ C", "ชั้น 2"]],
+  ["Skyline GT-R R34", "owned", "รถเหล็ก", "HW-JDM-01", "Hot Wheels", "JDM Legends", 2023, 120, "car", "#e03131", "#ffe3e3", ["ห้องนอน", "ตู้ A", "ชั้น 1"]],
+  ["Supra MK4", "owned", "รถเหล็ก", "HW-JDM-02", "Hot Wheels", "JDM Legends", 2022, 120, "car", "#f08c00", "#fff4e6", ["ห้องนอน", "ตู้ A", "ชั้น 1"]],
+  ["Civic Type R EK9", "wish", "รถเหล็ก", "HW-JDM-03", "Hot Wheels", "JDM Legends", 2024, 150, "car", "#f8f9fa", "#e7f5ff", null],
+  ["RX-7 FD", "sold", "รถเหล็ก", "HW-JDM-04", "Hot Wheels", "JDM Legends", 2021, 100, "car", "#1971c2", "#e7f5ff", null],
+  ["รถดับเพลิง No.41", "owned", "รถเหล็ก", "No.41", "Tomica", "Tomica Classic", 2020, 199, "car", "#c92a2a", "#fff5f5", ["ห้องนอน", "ตู้ A", "ชั้น 2"]],
+  ["รถตำรวจ Crown", "owned", "รถเหล็ก", "No.110", "Tomica", "Tomica Classic", 2019, 199, "car", "#343a40", "#f1f3f5", ["ห้องนอน", "ตู้ A", "ชั้น 2"]],
+  ["หุ่นยนต์ฮีโร่สีน้ำเงิน", "owned", "หุ่นยนต์", "HG-001", "Bandai", "HG Series", 2018, 850, "robot", "#4c6ef5", "#edf2ff", ["ห้องนั่งเล่น", "ตู้ B", "ชั้น 3"]],
+  ["หุ่นยนต์นักรบสีแดง", "wish", "หุ่นยนต์", "HG-002", "Bandai", "HG Series", 2020, 900, "robot", "#e03131", "#fff5f5", null],
+  ["ฟิกเกอร์นักบินอวกาศ", "owned", "ฟิกเกอร์", "SH-12", "Funko", "Space Heroes", 2021, 590, "figure", "#f8f9fa", "#e3fafc", ["ห้องนั่งเล่น", "ตู้ B", "ชั้น 1"]],
+  ["ฟิกเกอร์นักผจญภัย", "sold", "ฟิกเกอร์", "SH-07", "Funko", "Space Heroes", 2020, 590, "figure", "#2f9e44", "#ebfbee", null],
+  ["ชุดตัวต่อบ้านในเมือง", "owned", "ตัวต่อ", "60291", "LEGO", "City", 2022, 1290, "blocks", "#e03131", "#fff9db", ["ห้องเก็บของ", "ตู้ C", "ชั้น 1"]],
+  ["เครื่องบินโดยสาร 1:400", "owned", "เครื่องบิน", "GJ-400-7", "Gemini Jets", "Airliners", 2019, 1500, "plane", "#1864ab", "#e7f5ff", ["ห้องเก็บของ", "ตู้ C", "ชั้น 2"]],
 ];
 
 async function seedDemo() {
@@ -902,10 +897,10 @@ async function seedDemo() {
   const btn = $("#seed"); btn.disabled = true;
   try {
     let i = 0;
-    for (const [name, status, category, type, brand, series, year, price, kind, col, bg, loc] of DEMO) {
+    for (const [name, status, category, model, brand, series, year, price, kind, col, bg, loc] of DEMO) {
       btn.textContent = `กำลังใส่… ${++i}/${DEMO.length}`;
       const d = {
-        name, status, category, type, brand, series, year, price, value: null,
+        name, status, category, model, brand, series, year, price, value: null,
         buyDate: status === "wish" ? "" : (i % 3 === 0 ? `${year}` : i % 3 === 1 ? `${year}-0${(i % 9) + 1}` : `${year}-0${(i % 9) + 1}-15`),
         soldDate: status === "sold" ? "2026-11-20" : "", soldPrice: status === "sold" ? Math.round(price * 1.6) : null, soldTo: status === "sold" ? "ขายออนไลน์ (ตัวอย่าง)" : "",
         room: loc?.[0] || "", cabinet: loc?.[1] || "", shelf: loc?.[2] || "",
@@ -916,7 +911,6 @@ async function seedDemo() {
       await saveItem(null, d, {}, drawToy(kind, col, bg), status, d.box === "yes" ? await drawBoxPic(col, bg, kind) : null);
       await addToLists(d);
     }
-    await setDoc(doc(db, "meta", "lists"), { seriesTotal: { "JDM Legends": 6, "HG Series": 4, "Tomica Classic": 5 } }, { merge: true });
     toast("ใส่ข้อมูลตัวอย่างแล้ว"); location.hash = "#/";
   } catch (e) { toast("ใส่ไม่สำเร็จ: " + (e.code || e.message), 4000); btn.disabled = false; btn.textContent = "🧪 ใส่ข้อมูลตัวอย่าง"; }
 }
@@ -937,7 +931,7 @@ async function unseedDemo() {
 }
 
 function exportCsv() {
-  const cols = [["c", "รหัส"], ["n", "ชื่อ"], ["st", "สถานะ"], ["cat", "หมวดหมู่"], ["typ", "ประเภท"], ["br", "ยี่ห้อ"], ["ser", "ซีรีส์"],
+  const cols = [["c", "รหัส"], ["n", "ชื่อ"], ["st", "สถานะ"], ["cat", "หมวดหมู่"], ["ser", "ซีรีส์"], ["br", "ยี่ห้อ"], ["mn", "เลขรุ่น"],
     ["yr", "ปีที่ออก"], ["bx", "กล่อง"], ["bloc", "ที่เก็บกล่อง"], ["hd", "สภาพ"], ["pr", "ราคาซื้อ/ตั้งใจ"], ["val", "มูลค่าประเมิน"], ["sp", "ราคาขาย"], ["rm", "ห้อง"], ["cb", "ตู้"], ["sh", "ชั้น"]];
   const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
   const rows = [...S.items.values()].sort((a, b) => a.seq - b.seq)
