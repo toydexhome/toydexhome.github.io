@@ -9,7 +9,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const APP_VERSION = "2.6";
+const APP_VERSION = "2.7";
 const EDITORS = ["rerk.th@gmail.com", "sasiporn.yanil@gmail.com"];
 const CHUNK_SIZE = 1500;
 const STATUS = { owned: "มีในคลัง", wish: "Wish list", sold: "ขายแล้ว" };
@@ -947,6 +947,18 @@ function drawToy(kind, color, bg) {
     [[150, 330], [300, 330], [225, 200]].forEach(([X, Y], i) => {
       rr(X, Y, 150, 120, 14, cols[i % 4]); for (let k = 0; k < 3; k++) rr(X + 18 + k * 44, Y - 22, 28, 26, 6, cols[i % 4]);
     });
+  } else if (kind === "doll") {
+    rr(245, 300, 110, 150, 30, "#ffe3c4");
+    x.fillStyle = color; x.beginPath(); x.moveTo(230, 210); x.lineTo(370, 210); x.lineTo(420, 430); x.lineTo(180, 430); x.closePath(); x.fill();
+    circ(300, 150, 75, "#ffd7b5"); rr(225, 65, 150, 70, 40, "#8b4513");
+    circ(275, 160, 9, "#222"); circ(325, 160, 9, "#222"); x.strokeStyle = "#c2255c"; x.lineWidth = 5; x.beginPath(); x.arc(300, 185, 18, 0.2, 2.9); x.stroke();
+    rr(240, 410, 45, 40, 14, "#333"); rr(315, 410, 45, 40, 14, "#333");
+  } else if (kind === "bear") {
+    circ(220, 130, 38, color); circ(380, 130, 38, color); circ(220, 130, 18, "#ffe0b2"); circ(380, 130, 18, "#ffe0b2");
+    circ(300, 190, 100, color); circ(300, 225, 46, "#ffe0b2"); circ(300, 205, 14, "#222");
+    circ(262, 165, 11, "#222"); circ(338, 165, 11, "#222");
+    rr(215, 275, 170, 160, 70, color); circ(185, 330, 42, color); circ(415, 330, 42, color);
+    circ(245, 430, 42, color); circ(355, 430, 42, color);
   } else if (kind === "plane") {
     rr(120, 270, 360, 70, 35, color); x.fillStyle = color;
     x.beginPath(); x.moveTo(270, 290); x.lineTo(200, 160); x.lineTo(250, 160); x.lineTo(350, 290); x.fill();
@@ -959,12 +971,12 @@ function drawToy(kind, color, bg) {
 }
 
 const DEMO = [
+  ["ตุ๊กตาสาวน้อยชุดชมพู", "owned", "ตุ๊กตา", "DL-01", "Funko", "Dolls Collection", 2022, 450, "doll", "#f06595", "#fff0f6", ["ห้องนอน", "ตู้ A", "ชั้น 3"]],
+  ["ตุ๊กตาหมีสีน้ำตาล", "owned", "ตุ๊กตา", "BR-01", "Steiff", "Bear Friends", 2020, 890, "bear", "#a0522d", "#fff4e6", ["ห้องนั่งเล่น", "ตู้ B", "ชั้น 2"]],
+  ["ตุ๊กตาหมีขาว", "wish", "ตุ๊กตา", "BR-02", "Steiff", "Bear Friends", 2023, 990, "bear", "#f8f9fa", "#e7f5ff", null],
+  ["ตุ๊กตาสาวน้อยชุดฟ้า", "sold", "ตุ๊กตา", "DL-02", "Funko", "Dolls Collection", 2021, 450, "doll", "#339af0", "#e7f5ff", null],
   ["Skyline GT-R R34", "owned", "รถเหล็ก", "HW-JDM-01", "Hot Wheels", "JDM Legends", 2023, 120, "car", "#e03131", "#ffe3e3", ["ห้องนอน", "ตู้ A", "ชั้น 1"]],
-  ["Supra MK4", "owned", "รถเหล็ก", "HW-JDM-02", "Hot Wheels", "JDM Legends", 2022, 120, "car", "#f08c00", "#fff4e6", ["ห้องนอน", "ตู้ A", "ชั้น 1"]],
-  ["Civic Type R EK9", "wish", "รถเหล็ก", "HW-JDM-03", "Hot Wheels", "JDM Legends", 2024, 150, "car", "#f8f9fa", "#e7f5ff", null],
-  ["RX-7 FD", "sold", "รถเหล็ก", "HW-JDM-04", "Hot Wheels", "JDM Legends", 2021, 100, "car", "#1971c2", "#e7f5ff", null],
   ["รถดับเพลิง No.41", "owned", "รถเหล็ก", "No.41", "Tomica", "Tomica Classic", 2020, 199, "car", "#c92a2a", "#fff5f5", ["ห้องนอน", "ตู้ A", "ชั้น 2"]],
-  ["รถตำรวจ Crown", "owned", "รถเหล็ก", "No.110", "Tomica", "Tomica Classic", 2019, 199, "car", "#343a40", "#f1f3f5", ["ห้องนอน", "ตู้ A", "ชั้น 2"]],
   ["หุ่นยนต์ฮีโร่สีน้ำเงิน", "owned", "หุ่นยนต์", "HG-001", "Bandai", "HG Series", 2018, 850, "robot", "#4c6ef5", "#edf2ff", ["ห้องนั่งเล่น", "ตู้ B", "ชั้น 3"]],
   ["หุ่นยนต์นักรบสีแดง", "wish", "หุ่นยนต์", "HG-002", "Bandai", "HG Series", 2020, 900, "robot", "#e03131", "#fff5f5", null],
   ["ฟิกเกอร์นักบินอวกาศ", "owned", "ฟิกเกอร์", "SH-12", "Funko", "Space Heroes", 2021, 590, "figure", "#f8f9fa", "#e3fafc", ["ห้องนั่งเล่น", "ตู้ B", "ชั้น 1"]],
@@ -1030,7 +1042,7 @@ async function seedDemo() {
     for (const [name, status, category, model, brand, series, year, price, kind, col, bg, loc] of DEMO) {
       btn.textContent = `กำลังใส่… ${++i}/${DEMO.length}`;
       const d = {
-        name, status, category: X(category), model, brand: X(brand), series: X(series), year, price, value: null,
+        name, status, category: X(category), model, brand: X(brand), series: X(series), year, price, value: Math.round(price * 1.25),
         buyDate: status === "wish" ? "" : (i % 3 === 0 ? `${year}` : i % 3 === 1 ? `${year}-0${(i % 9) + 1}` : `${year}-0${(i % 9) + 1}-15`),
         soldDate: status === "sold" ? "2026-11-20" : "", soldPrice: status === "sold" ? Math.round(price * 1.6) : null, soldTo: status === "sold" ? "ขายออนไลน์ (ตัวอย่าง)" : "",
         room: X(loc?.[0]), cabinet: X(loc?.[1]), shelf: X(loc?.[2]),
@@ -1533,6 +1545,7 @@ const HELP = [
     </ul>`],
 ];
 const CHANGELOG = [
+  ["2.7", "ข้อมูลตัวอย่างเป็นของเล่นหลากชนิด (ตุ๊กตา ตุ๊กตาหมี หุ่นยนต์ ฟิกเกอร์ ตัวต่อ เครื่องบิน) · มีรูปวาดตุ๊กตาและตุ๊กตาหมี · ใส่มูลค่าประเมินให้ข้อมูลตัวอย่าง"],
   ["2.6", "ข้อความใต้ชื่อแอปเปลี่ยนเป็น \"สร้างด้วยความรักภรรยา ❤\""],
   ["2.5", "แสดงชื่อเล่นแทนอีเมล (ฤกษ์ / โอ๊ต) ทั้งหัวแอปและประวัติ · หัวแอปไม่ล้นจอแคบ"],
   ["2.4", "ข้อความใต้ชื่อแอป: แอปที่สร้างด้วยความรักภรรยา ❤"],
