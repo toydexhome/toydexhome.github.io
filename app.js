@@ -9,7 +9,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const APP_VERSION = "4.5";
+const APP_VERSION = "4.6";
 const EDITORS = ["rerk.th@gmail.com", "sasiporn.yanil@gmail.com"];
 const CHUNK_SIZE = 1500;
 const STATUS = { owned: "มีในคลัง", wish: "Wish list", sold: "ขายแล้ว" };
@@ -1082,10 +1082,6 @@ function renderSettings() {
         <button class="btn" id="csv">⬇️ Export CSV</button>
         <button class="btn danger" id="logout">ออกจากระบบ</button>
       </div>
-      <div class="row" style="margin-top:8px">
-        <button class="btn" id="seed">🧪 ใส่ข้อมูลตัวอย่าง</button>
-        <button class="btn" id="unseed">🧹 ลบข้อมูลตัวอย่าง</button>
-      </div>
       <button class="btn block" id="recode" style="margin-top:8px">🔁 ออกรหัสใหม่ตามซีรีส์ทั้งหมด</button>
       <button class="btn block" id="resetCtr" style="margin-top:8px">♻️ รีเซ็ตตัวนับรหัสให้เริ่ม 0001</button>
       <p class="muted small">ทั้งหมด ${S.items.size} ชิ้น · ตัวย่อซีรีส์ตั้ง/แก้ได้ในหัวข้อ "ซีรีส์" ด้านล่าง</p>
@@ -1143,8 +1139,6 @@ function renderSettings() {
   $("#recode").onclick = recodeAll;
   $("#resetCtr").onclick = resetCounters;
   $("#csv").onclick = exportCsv;
-  $("#seed").onclick = seedDemo;
-  $("#unseed").onclick = unseedDemo;
 }
 
 function drawPlaceRows() {
@@ -2105,9 +2099,6 @@ const HELP = [
       <li><b>🔁 ออกรหัสใหม่ตามซีรีส์ทั้งหมด</b> ใช้ครั้งเดียวหรือเมื่ออยากจัดรหัสใหม่ รหัสเดิมยังสแกนเจอ</li>
       <li><b>♻️ รีเซ็ตตัวนับรหัส</b> ให้ทุกซีรีส์และ OT เริ่ม 0001 ใหม่ — กดได้เฉพาะตอนยังไม่มีของจริง (กันรหัสซ้ำ)</li>
       <li><b>Export CSV</b> ดาวน์โหลดข้อมูลทั้งหมดไว้สำรอง / เปิดใน Excel</li>
-      <li><b>🧪 ใส่ข้อมูลตัวอย่าง</b> แยกจากของจริงทั้งหมด: รหัส <b>EX-xxxx</b> และทุกค่าต่อท้าย "(ตัวอย่าง)" ไม่ปนกับซีรีส์/รายการจริง</li>
-      <li>แก้ไขของตัวอย่าง ฟอร์มจะขึ้นป้าย 📌 เตือน — <b>อย่าแก้ของตัวอย่างให้เป็นของจริง</b> เพราะจะถูกลบไปพร้อมตัวอย่าง ให้เพิ่มใหม่ด้วย ＋ เพิ่ม</li>
-      <li><b>🧹 ลบข้อมูลตัวอย่าง</b> ลบออกจากฐานข้อมูลถาวร: ของ รูป ค่า "(ตัวอย่าง)" ในรายการที่เก็บตัวอย่าง และตัวนับ EX — ของจริงไม่ถูกแตะ</li>
       <li><b>รายการ</b> หมวดหมู่ ซีรีส์ ยี่ห้อ เพิ่ม/ลบได้ (ลบจากรายการไม่ลบข้อมูลของเล่น) · <b>ที่เก็บ</b> ตู้ กล่องโชว์ ลัง เพิ่ม/แก้/ลบได้ (ดูหัวข้อ 🗄 ที่เก็บ)</li>
     </ul>`],
   ["❔ ปัญหาที่พบบ่อย", `
@@ -2119,6 +2110,7 @@ const HELP = [
     </ul>`],
 ];
 const CHANGELOG = [
+  ["4.6", "ลบปุ่มใส่/ลบข้อมูลตัวอย่างออกจากหน้าตั้งค่า"],
   ["4.5", "ที่เก็บแบบใหม่ 🔖 จุดวาง พิมพ์ชื่อเอง (เช่น โต๊ะทำงาน ชั้นวางหน้าทีวี) มี QR และใส่ชั้นได้"],
   ["4.4", "ของที่ไม่มีกล่อง ใส่รูปกล่องเป็นรูปอ้างอิงได้ (ไม่มี QR / ที่เก็บกล่อง ไม่นับเป็นกล่องในสต๊อก)"],
   ["4.3", "เพิ่มช่อง ประเภท (ไลน์ย่อยของซีรีส์) ใต้ซีรีส์ · เพิ่มช่อง จำนวน สำหรับของรหัสเดียวกันหลายชิ้น แสดง ×N บนการ์ด นับชิ้นและมูลค่ารวมตามจำนวน · ข้อมูลเดิมไม่เปลี่ยน (นับ 1 ชิ้น)"],
