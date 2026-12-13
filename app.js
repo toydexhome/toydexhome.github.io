@@ -9,7 +9,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const APP_VERSION = "2.1";
+const APP_VERSION = "2.2";
 const EDITORS = ["rerk.th@gmail.com", "sasiporn.yanil@gmail.com"];
 const CHUNK_SIZE = 1500;
 const STATUS = { owned: "มีในคลัง", wish: "Wish list", sold: "ขายแล้ว" };
@@ -454,6 +454,7 @@ async function renderForm(id) {
     <div class="card">
       <div class="row" style="margin-bottom:6px"><a href="${isNew ? "#/" : "#/item/" + id}" style="flex:none">← ยกเลิก</a><span></span></div>
       <h2>${isNew ? "เพิ่มของเล่น" : "แก้ไข " + esc(it.code)}</h2>
+      ${it.demo ? `<div class="demowarn">📌 นี่คือ<b>ข้อมูลตัวอย่าง</b> จะถูกลบเมื่อกด 🧹 ลบข้อมูลตัวอย่าง — ของจริงให้เพิ่มใหม่ด้วยปุ่ม ＋ เพิ่ม</div>` : ""}
       <div class="photo-pick" id="pp">${photo ? `<img src="${photo}">` : "ยังไม่มีรูป"}</div>
       <div class="row" style="margin-top:8px">
         <label class="btn" style="margin:0">📷 ถ่ายรูป<input type="file" accept="image/*" capture="environment" id="cam" hidden></label>
@@ -863,6 +864,7 @@ function renderSettings() {
         <button class="btn" id="unseed">🧹 ลบข้อมูลตัวอย่าง</button>
       </div>
       <button class="btn block" id="recode" style="margin-top:8px">🔁 ออกรหัสใหม่ตามซีรีส์ทั้งหมด</button>
+      <button class="btn block" id="resetCtr" style="margin-top:8px">♻️ รีเซ็ตตัวนับรหัสให้เริ่ม 0001</button>
       <p class="muted small">ทั้งหมด ${S.items.size} ชิ้น · ตัวย่อซีรีส์ตั้ง/แก้ได้ในหัวข้อ "ซีรีส์" ด้านล่าง</p>
     </div>
     ${Object.keys(LIST_KEYS).map(block).join("")}`;
@@ -894,6 +896,7 @@ function renderSettings() {
     toast(`บันทึกแล้ว · ของที่เพิ่มใหม่ในซีรีส์นี้จะเป็น ${p}-xxxx`);
   }));
   $("#recode").onclick = recodeAll;
+  $("#resetCtr").onclick = resetCounters;
   $("#csv").onclick = exportCsv;
   $("#seed").onclick = seedDemo;
   $("#unseed").onclick = unseedDemo;
@@ -968,6 +971,19 @@ const DEMO = [
   ["ชุดตัวต่อบ้านในเมือง", "owned", "ตัวต่อ", "60291", "LEGO", "City", 2022, 1290, "blocks", "#e03131", "#fff9db", ["ห้องเก็บของ", "ตู้ C", "ชั้น 1"]],
   ["เครื่องบินโดยสาร 1:400", "owned", "เครื่องบิน", "GJ-400-7", "Gemini Jets", "Airliners", 2019, 1500, "plane", "#1864ab", "#e7f5ff", ["ห้องเก็บของ", "ตู้ C", "ชั้น 2"]],
 ];
+
+async function resetCounters() {
+  const real = [...S.items.values()].filter((s) => !s.dm).length;
+  if (real) return toast(`รีเซ็ตไม่ได้: มีของจริง ${real} ชิ้น (รีเซ็ตได้เฉพาะตอนยังไม่มีของจริง เพื่อไม่ให้รหัสซ้ำ)`, 4000);
+  if (!confirm("รีเซ็ตตัวนับรหัสทุกซีรีส์และ OT ให้เริ่มที่ 0001?\n(ยังไม่มีของจริงในระบบ จึงไม่มีรหัสซ้ำ)")) return;
+  try {
+    const cd = (await getDoc(doc(db, "meta", "counter"))).data() || {};
+    const upd = {};
+    for (const k of Object.keys(cd)) if (k.startsWith("p_") && k !== "p_EX") upd[k] = deleteField();
+    await setDoc(doc(db, "meta", "counter"), upd, { merge: true });
+    toast("รีเซ็ตแล้ว ของชิ้นถัดไปจะเริ่มที่ 0001");
+  } catch (e) { toast("ไม่สำเร็จ: " + (e.code || e.message), 4000); }
+}
 
 async function recodeAll() {
   const items = [...S.items.values()].filter((s) => !s.dm).sort((a, b) => (a.seq || 0) - (b.seq || 0));
@@ -1500,8 +1516,10 @@ const HELP = [
     <ul>
       <li><b>ตัวย่อรหัสของที่ไม่ระบุซีรีส์</b> (ค่าเริ่มต้น OT) · ตัวย่อของแต่ละซีรีส์แก้ได้ในหัวข้อ "ซีรีส์"</li>
       <li><b>🔁 ออกรหัสใหม่ตามซีรีส์ทั้งหมด</b> ใช้ครั้งเดียวหรือเมื่ออยากจัดรหัสใหม่ รหัสเดิมยังสแกนเจอ</li>
+      <li><b>♻️ รีเซ็ตตัวนับรหัส</b> ให้ทุกซีรีส์และ OT เริ่ม 0001 ใหม่ — กดได้เฉพาะตอนยังไม่มีของจริง (กันรหัสซ้ำ)</li>
       <li><b>Export CSV</b> ดาวน์โหลดข้อมูลทั้งหมดไว้สำรอง / เปิดใน Excel</li>
       <li><b>🧪 ใส่ข้อมูลตัวอย่าง</b> แยกจากของจริงทั้งหมด: รหัส <b>EX-xxxx</b> และทุกค่าต่อท้าย "(ตัวอย่าง)" ไม่ปนกับซีรีส์/รายการจริง</li>
+      <li>แก้ไขของตัวอย่าง ฟอร์มจะขึ้นป้าย 📌 เตือน — <b>อย่าแก้ของตัวอย่างให้เป็นของจริง</b> เพราะจะถูกลบไปพร้อมตัวอย่าง ให้เพิ่มใหม่ด้วย ＋ เพิ่ม</li>
       <li><b>🧹 ลบข้อมูลตัวอย่าง</b> ลบออกจากฐานข้อมูลถาวร: ของ รูป ค่า "(ตัวอย่าง)" ในรายการ QR ตู้/ชั้นตัวอย่าง และตัวนับ EX — ของจริงไม่ถูกแตะ</li>
       <li><b>รายการ</b> หมวดหมู่ ซีรีส์ ยี่ห้อ ห้อง ตู้ ชั้น เพิ่ม/ลบได้ (ลบจากรายการไม่ลบข้อมูลของเล่น)</li>
     </ul>`],
@@ -1514,6 +1532,7 @@ const HELP = [
     </ul>`],
 ];
 const CHANGELOG = [
+  ["2.2", "ป้ายเตือนเมื่อแก้ไขข้อมูลตัวอย่าง · ปุ่มรีเซ็ตตัวนับรหัส (เฉพาะตอนยังไม่มีของจริง)"],
   ["2.1", "ข้อมูลตัวอย่างแยกขาด (รหัส EX-, ค่าต่อท้าย \"(ตัวอย่าง)\") · ปุ่มลบตัวอย่างล้างจากฐานข้อมูลถาวร · แสดงรหัสที่จะได้ในฟอร์ม"],
   ["2.0", "รหัสสินค้าตามซีรีส์ (เช่น TF-0001) · ตั้งตัวย่อซีรีส์ · ออกรหัสใหม่ทั้งหมด · รหัสเดิมยังสแกนเจอ · เรียงตามรหัส"],
   ["1.9", "เพิ่มคู่มือการใช้งาน (หน้านี้) ปุ่ม ❓ มุมขวาบน"],
