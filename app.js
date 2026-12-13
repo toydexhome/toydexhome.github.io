@@ -9,7 +9,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const APP_VERSION = "4.9";
+const APP_VERSION = "5.0";
 const EDITORS = ["rerk.th@gmail.com", "sasiporn.yanil@gmail.com"];
 const CHUNK_SIZE = 1500;
 const STATUS = { owned: "มีในคลัง", wish: "Wish list", sold: "ขายแล้ว" };
@@ -1087,11 +1087,38 @@ async function cropper(file, outSize = 600) {
 }
 
 // ---------- settings ----------
+// settings sections: icon, colour — each list gets its own colour so you always know which group you're in
+const SEC = { places: ["🗄", "ที่เก็บ", "#0f766e"], series: ["🎬", "ซีรีส์", "#7c3aed"], categories: ["🗂", "หมวดหมู่", "#2563eb"], lines: ["🏷", "ประเภท", "#16a34a"], brands: ["🏭", "ยี่ห้อ", "#ea580c"] };
+function setupSections() {
+  const secs = [...view().querySelectorAll(".sec")]; if (!secs.length) return;
+  const tb = document.querySelector(".topbar"), top = tb ? tb.offsetHeight : 0;
+  const openSec = (k, scroll) => {
+    S._secOpen = k;
+    secs.forEach((c) => c.classList.toggle("open", c.dataset.sec === k));
+    const c = secs.find((x) => x.dataset.sec === k);
+    if (c && scroll) window.scrollTo({ top: c.getBoundingClientRect().top + scrollY - top - 8, behavior: "smooth" });
+    nav.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.go === k));
+  };
+  const nav = document.createElement("div"); nav.className = "secnav"; nav.style.top = top + "px";
+  nav.innerHTML = secs.map((c) => { const [i, t, col] = SEC[c.dataset.sec]; return `<button type="button" data-go="${c.dataset.sec}" style="--sc:${col}">${i} ${t}</button>`; }).join("");
+  secs[0].before(nav);
+  nav.onclick = (e) => { const b = e.target.closest("button"); if (b) openSec(b.dataset.go, true); };
+  secs.forEach((c) => {
+    const h = c.querySelector("h3"); h.classList.add("sech"); h.style.top = top + nav.offsetHeight + "px";
+    if (!h.querySelector(".chev")) h.insertAdjacentHTML("beforeend", `<span class="chev">▾</span>`);
+    const body = document.createElement("div"); body.className = "secb";
+    while (h.nextSibling) body.appendChild(h.nextSibling);
+    c.appendChild(body);
+    h.onclick = () => (c.classList.contains("open") ? (S._secOpen = null, c.classList.remove("open"), nav.querySelectorAll("button").forEach((b) => b.classList.remove("on"))) : openSec(c.dataset.sec, true));
+  });
+  if (S._secOpen) openSec(S._secOpen, false);
+}
 function renderSettings() {
   const L = S.lists;
+  if ((location.hash || "").includes("#places")) S._secOpen = "places";
   const block = (k) => `
-    <div class="card listedit">
-      <h3 style="margin-top:0">${LIST_KEYS[k]} <span class="muted small">(${L[k].length})</span></h3>
+    <div class="card listedit sec" data-sec="${k}" style="--sc:${SEC[k][2]}">
+      <h3 style="margin-top:0">${SEC[k][0]} ${LIST_KEYS[k]} <span class="small">(${L[k].length})</span></h3>
       <div>${L[k].map((v) => `<span class="chip">${esc(v)}${k === "series" ? ` <input data-pfx="${esc(v)}" value="${esc((L.seriesCodes || {})[v] || "")}" placeholder="ตัวย่อ" maxlength="3" style="width:64px;padding:4px 6px;text-transform:uppercase">` : ""} <b data-del="${k}" data-v="${esc(v)}">×</b></span>`).join("") || `<span class="muted small">ยังไม่มี</span>`}</div>
       <div class="row" style="margin-top:8px"><input placeholder="เพิ่ม${LIST_KEYS[k]}" data-addin="${k}"><button class="btn" style="flex:none" data-add="${k}">เพิ่ม</button></div>
     </div>`;
@@ -1110,8 +1137,8 @@ function renderSettings() {
       <button class="btn block" id="resetCtr" style="margin-top:8px">♻️ รีเซ็ตตัวนับรหัสให้เริ่ม 0001</button>
       <p class="muted small">ทั้งหมด ${S.items.size} ชิ้น · ตัวย่อซีรีส์ตั้ง/แก้ได้ในหัวข้อ "ซีรีส์" ด้านล่าง</p>
     </div>
-    <div class="card" id="places">
-      <h3 style="margin-top:0">ที่เก็บ (ตู้ · กล่องโชว์ · ลัง · จุดวาง)</h3>
+    <div class="card sec" id="places" data-sec="places" style="--sc:${SEC.places[2]}">
+      <h3 style="margin-top:0">🗄 ที่เก็บ <span class="small">(ตู้ · กล่องโชว์ · ลัง · จุดวาง)</span></h3>
       <div id="placeRows"></div>
       <h3>＋ เพิ่มที่เก็บ</h3>
       <div class="seg" id="npType">${Object.entries(PTYPE).map(([k, T]) => `<button type="button" class="pk ${k === "cab" ? "on" : ""}" data-v="${k}">${T.i} ${T.t}</button>`).join("")}</div>
@@ -1132,6 +1159,7 @@ function renderSettings() {
     try { await newPlace(npT, { name: $("#npName").value, sh: +$("#npSh").value || 0, note: $("#npNote").value }); toast("เพิ่มแล้ว"); renderSettings(); }
     catch (e) { toast("เพิ่มไม่สำเร็จ: " + (e.code || e.message)); }
   };
+  setupSections();
   if ((location.hash || "").includes("#places")) $("#places").scrollIntoView();
   $("#logout").onclick = () => signOut(auth);
   $("#chkUpd").onclick = async (e) => { e.preventDefault(); const nv = await checkUpdate(); if (!nv) toast("เป็นเวอร์ชันล่าสุดแล้ว (v" + APP_VERSION + ")"); };
@@ -2122,6 +2150,7 @@ const HELP = [
     <p class="muted">ปิด/เปิดแอปใหม่ต้องกดเชื่อมต่อใหม่ทุกครั้ง (Chrome ไม่ให้เว็บต่อบลูทูธเอง) · ทางสำรอง: กด 📤 ส่งไปแอป NIIMBOT แล้วพิมพ์จาก "รูปภาพ" ขนาด 12×40 หรือ 12×30</p>`],
   ["⚙️ ตั้งค่า", `
     <ul>
+      <li><b>กลุ่มข้อมูล</b> ที่เก็บ 🗄 · ซีรีส์ 🎬 · หมวดหมู่ 🗂 · ประเภท 🏷 · ยี่ห้อ 🏭 แต่ละกลุ่มมีสีของตัวเอง แตะหัวกลุ่มเพื่อกาง/พับ (กางได้ทีละกลุ่ม) · ปุ่มทางลัดแถวบนพาไปกลุ่มนั้นทันที · หัวกลุ่มค้างบนจอขณะเลื่อน</li>
       <li><b>ตัวย่อรหัสของที่ไม่ระบุซีรีส์</b> (ค่าเริ่มต้น OT) · ตัวย่อของแต่ละซีรีส์แก้ได้ในหัวข้อ "ซีรีส์"</li>
       <li><b>🔁 ออกรหัสใหม่ตามซีรีส์ทั้งหมด</b> ใช้ครั้งเดียวหรือเมื่ออยากจัดรหัสใหม่ รหัสเดิมยังสแกนเจอ</li>
       <li><b>♻️ รีเซ็ตตัวนับรหัส</b> ให้ทุกซีรีส์และ OT เริ่ม 0001 ใหม่ — กดได้เฉพาะตอนยังไม่มีของจริง (กันรหัสซ้ำ)</li>
@@ -2137,6 +2166,7 @@ const HELP = [
     </ul>`],
 ];
 const CHANGELOG = [
+  ["5.0", "หน้าตั้งค่าใช้ง่ายขึ้น: ที่เก็บ/ซีรีส์/หมวดหมู่/ประเภท/ยี่ห้อ มีสีและไอคอนของตัวเอง · พับ/กางทีละกลุ่ม · หัวกลุ่มค้างบนจอ · ปุ่มทางลัดบนสุด"],
   ["4.9", "แสดงเลขเวอร์ชันที่หน้าล็อกอิน และหลังชื่อแอปบนหัวแอป เช่น ToyDex (v4.9)"],
   ["4.8", "เรียง ซีรีส์ → หมวดหมู่ → ประเภท → ยี่ห้อ ให้ตรงกันทั้งหน้าตั้งค่า ไฟล์ CSV และคู่มือ"],
   ["4.7", "ซีรีส์ → หมวดหมู่ → ประเภท สัมพันธ์กันแบบแม่-ลูก: ตัวกรองและคำแนะนำในฟอร์มแสดงเฉพาะค่าที่เข้ากัน · เรียงลำดับใหม่ทั้งฟอร์ม หน้าของเล่น และตัวกรอง · เพิ่มตัวกรองประเภท"],

@@ -200,3 +200,16 @@ details.help[open] summary::after{content:"▴"}
 .camswitch{position:absolute;left:10px;bottom:10px;width:44px;height:44px;border-radius:50%;border:0;background:rgba(0,0,0,.5);font-size:20px}
 .caminfo{font-size:11px;color:var(--muted,#868e96);margin-top:6px;word-break:break-word}
 .brandver{font-size:11px;font-weight:500;opacity:.75;letter-spacing:0}
+/* settings sections */
+.secnav{position:sticky;z-index:6;display:flex;gap:6px;overflow-x:auto;padding:8px 2px;margin:0 -2px 8px;background:var(--bg,#f3f4f8)}
+.secnav button{flex:none;border:1.5px solid var(--sc);color:var(--sc);background:#fff;border-radius:999px;padding:6px 12px;font-size:14px;font-weight:600}
+.secnav button.on{background:var(--sc);color:#fff}
+.sec{padding:0;overflow:visible}
+.sec .sech{position:sticky;z-index:5;margin:0;padding:12px 14px;background:var(--sc);color:#fff;border-radius:var(--r);cursor:pointer;display:flex;align-items:center;gap:6px}
+.sec.open .sech{border-radius:var(--r) var(--r) 0 0}
+.sec .sech .small,.sec .sech .muted{color:rgba(255,255,255,.85)}
+.sec .sech .chev{margin-left:auto;transition:transform .2s}
+.sec.open .sech .chev{transform:rotate(180deg)}
+.sec .secb{display:none;padding:12px 14px;border-left:3px solid var(--sc);border-radius:0 0 var(--r) var(--r)}
+.sec.open .secb{display:block}
+.sec .chip{background:color-mix(in srgb,var(--sc) 9%,#fff);border-color:color-mix(in srgb,var(--sc) 35%,#fff)}
