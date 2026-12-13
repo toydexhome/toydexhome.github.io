@@ -9,7 +9,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const APP_VERSION = "4.8";
+const APP_VERSION = "4.9";
 const EDITORS = ["rerk.th@gmail.com", "sasiporn.yanil@gmail.com"];
 const CHUNK_SIZE = 1500;
 const STATUS = { owned: "มีในคลัง", wish: "Wish list", sold: "ขายแล้ว" };
@@ -81,6 +81,7 @@ function renderLogin(err = "") {
       ${err ? `<p style="color:var(--sold)">${err}</p>` : ""}
       <button class="btn pri block" id="loginBtn">ล็อกอินด้วย Google</button>
       <button class="btn block" id="helpBtn" style="margin-top:8px">❓ คู่มือการใช้งาน</button>
+      <div class="muted small" style="text-align:center;margin-top:10px">เวอร์ชัน ${APP_VERSION}</div>
     </div>`;
   $("#helpBtn").onclick = () => renderHelp(true);
   $("#loginBtn").onclick = async () => {
@@ -1999,6 +2000,7 @@ function showUpdateBar(v) {
   };
 }
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => { });
+{ const bn = document.querySelector(".brandname"); if (bn) bn.innerHTML = `ToyDex <span class="brandver">(v${APP_VERSION})</span>`; }
 setTimeout(checkUpdate, 3000);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkUpdate(); });
 setInterval(checkUpdate, 30 * 60 * 1000);
@@ -2007,6 +2009,7 @@ setInterval(checkUpdate, 30 * 60 * 1000);
 // =================== help ===================
 const HELP = [
   ["🚀 เริ่มต้นใช้งาน", `
+    <p><b>เลขเวอร์ชัน</b> ดูได้หลังชื่อแอปบนหัวแอป เช่น ToyDex (v4.9) และใต้ปุ่มในหน้าล็อกอิน</p>
     <p><b>ล็อกอิน</b> กด "ล็อกอินด้วย Google" ใช้ได้เฉพาะ 2 อีเมลที่ตั้งไว้ (rerk.th@gmail.com และ sasiporn.yanil@gmail.com) อีเมลอื่นเข้าไม่ได้ · มุมขวาบนแสดงชื่อเล่นของคนที่ล็อกอิน (👤 ฤกษ์ / 👤 โอ๊ต) และประวัติแต่ละชิ้นก็บอกชื่อเล่นว่าใครทำ</p>
     <p><b>ติดตั้งเป็นแอป</b> เปิดเว็บใน Chrome → เมนู ⋮ → <i>เพิ่มลงในหน้าจอหลัก</i> / iPhone: Safari → ปุ่มแชร์ → <i>เพิ่มไปยังหน้าจอโฮม</i></p>
     <p><b>เมนูด้านล่าง</b> 📦 รายการ · 📷 สแกน · ＋ เพิ่ม · 🏷️ ฉลาก · ⚙️ ตั้งค่า · ปุ่ม ❓ มุมขวาบนเปิดคู่มือนี้</p>
@@ -2134,6 +2137,7 @@ const HELP = [
     </ul>`],
 ];
 const CHANGELOG = [
+  ["4.9", "แสดงเลขเวอร์ชันที่หน้าล็อกอิน และหลังชื่อแอปบนหัวแอป เช่น ToyDex (v4.9)"],
   ["4.8", "เรียง ซีรีส์ → หมวดหมู่ → ประเภท → ยี่ห้อ ให้ตรงกันทั้งหน้าตั้งค่า ไฟล์ CSV และคู่มือ"],
   ["4.7", "ซีรีส์ → หมวดหมู่ → ประเภท สัมพันธ์กันแบบแม่-ลูก: ตัวกรองและคำแนะนำในฟอร์มแสดงเฉพาะค่าที่เข้ากัน · เรียงลำดับใหม่ทั้งฟอร์ม หน้าของเล่น และตัวกรอง · เพิ่มตัวกรองประเภท"],
   ["4.6", "ลบปุ่มใส่/ลบข้อมูลตัวอย่างออกจากหน้าตั้งค่า"],
