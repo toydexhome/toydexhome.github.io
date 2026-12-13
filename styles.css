@@ -176,3 +176,14 @@ details.help[open] summary::after{content:"▴"}
 .topright{flex:none}
 .topright .who{max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media (max-width:340px){.tagline{font-size:9.5px}.brandname{font-size:18px}.brandicon{width:28px;height:28px}}
+/* Niimbot printer bar */
+.prcard{padding:10px 12px}
+.prrow{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.prrow .btn{flex:none;padding:6px 10px}
+.prst{font-size:14px;min-width:0}
+.prchips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.prchips span{font-size:12px;background:#f1f3f5;border-radius:999px;padding:2px 8px}
+.prwarn{margin-top:6px;font-size:13px;color:#b45309;background:#fff7ed;border-radius:8px;padding:6px 8px}
+.prjob{margin-top:8px;display:grid;gap:6px}
+.prog{height:8px;background:#e9ecef;border-radius:99px;overflow:hidden}
+.prog i{display:block;height:100%;background:var(--pri);transition:width .3s}

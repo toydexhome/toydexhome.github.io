@@ -9,7 +9,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const APP_VERSION = "2.8";
+const APP_VERSION = "2.9";
 const EDITORS = ["rerk.th@gmail.com", "sasiporn.yanil@gmail.com"];
 const CHUNK_SIZE = 1500;
 const STATUS = { owned: "มีในคลัง", wish: "Wish list", sold: "ขายแล้ว" };
@@ -1149,8 +1149,8 @@ function qrDataUrl(text, cell = 4) {
   for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (q.isDark(r, k)) x.fillRect((k + m) * cell, (r + m) * cell, cell, cell);
   return c.toDataURL("image/png");
 }
-function drawQR(x, text, X, Y, side) {
-  const q = qrMatrix(text), n = q.getModuleCount(), quiet = 2, cell = Math.max(1, Math.floor(side / (n + quiet * 2)));
+function drawQR(x, text, X, Y, side, quiet = 2) {
+  const q = qrMatrix(text), n = q.getModuleCount(), cell = Math.max(1, Math.floor(side / (n + quiet * 2)));
   const used = cell * (n + quiet * 2), off = Math.floor((side - used) / 2);
   x.fillStyle = "#fff"; x.fillRect(X, Y, side, side); x.fillStyle = "#000";
   for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (q.isDark(r, k)) x.fillRect(X + off + (k + quiet) * cell, Y + off + (r + quiet) * cell, cell, cell);
@@ -1215,7 +1215,9 @@ async function renderScan() {
 }
 
 // ---------- labels ----------
-const SIZES = [[30, 20], [40, 30], [50, 30], [50, 25], [40, 40], [25, 15]];
+const SIZES = [[40, 12], [30, 12], [30, 20], [40, 30], [50, 30], [50, 25], [40, 40], [25, 15]];
+const isD11Size = (sz) => sz[1] === 12 && (sz[0] === 40 || sz[0] === 30);
+const sizeName = ([w, h]) => (h === 12 ? `Niimbot D11 · 12 × ${w} มม.` : `${w} × ${h} มม.`);
 const PXMM = 8; // 203 dpi
 const lsGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { } };
@@ -1238,10 +1240,28 @@ function wrapLines(x, text, maxW, maxLines) {
   return out;
 }
 
-function renderLabel(lab, wmm, hmm) {
-  const W = wmm * PXMM, H = hmm * PXMM, pad = Math.round(1.5 * PXMM);
+function renderLabel(lab, wmm, hmm, pxmm = PXMM) {
+  const W = Math.round(wmm * pxmm), H = Math.round(hmm * pxmm), pad = Math.round(1.5 * pxmm);
   const c = document.createElement("canvas"); c.width = W; c.height = H;
   const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, W, H);
+  if (hmm <= 15) {
+    // slim tape label (Niimbot D11): QR full height on the left, code + name on the right
+    const n = qrMatrix(lab.url).getModuleCount(), cell = Math.max(1, Math.floor(H / (n + 2))), side = cell * (n + 2);
+    const qx = Math.round(1 * pxmm);
+    drawQR(x, lab.url, qx, Math.floor((H - side) / 2), side, 1);
+    const tx = qx + side + Math.round(1.2 * pxmm), tw = W - tx - Math.round(1 * pxmm);
+    x.fillStyle = "#000"; x.textBaseline = "top"; x.textAlign = "left";
+    let y = Math.round(H * 0.05);
+    const s1 = fitText(x, lab.title, tw, Math.round(H * 0.34), 800, Math.round(H * 0.2));
+    x.fillText(lab.title, tx, y); y += Math.round(s1 * 1.12);
+    const s2 = Math.round(H * 0.2);
+    x.font = `600 ${s2}px system-ui, "Noto Sans Thai", sans-serif`;
+    const room = Math.max(0, Math.floor((H - y) / (s2 * 1.18)));
+    const lines = lab.sub ? wrapLines(x, lab.sub, tw, Math.min(2, room)) : [];
+    lines.forEach((l) => { x.fillText(l, tx, y); y += Math.round(s2 * 1.18); });
+    if (lab.foot && lines.length < room) { x.font = `500 ${s2}px system-ui, "Noto Sans Thai", sans-serif`; x.fillText(wrapLines(x, lab.foot, tw, 1)[0] || "", tx, y); }
+    return c;
+  }
   const square = Math.abs(wmm - hmm) < 6;
   if (square) {
     // QR on top, text below
@@ -1320,6 +1340,7 @@ function renderLabels() {
   const draw = () => {
     const list = L.mode !== "loc" ? itemsList() : locCombos();
     view().innerHTML = `
+      <div class="card prcard" id="prBar"></div>
       <div class="card">
         <h2>พิมพ์ฉลาก</h2>
         <div class="seg" style="margin-bottom:10px">
@@ -1329,7 +1350,7 @@ function renderLabels() {
         </div>
         <label>ขนาดฉลาก (กว้าง × สูง มม.)</label>
         <div class="row">
-          <select id="size">${SIZES.map(([w, h]) => `<option value="${w}x${h}" ${w === size[0] && h === size[1] ? "selected" : ""}>${w} × ${h} มม.</option>`).join("")}
+          <select id="size">${SIZES.map(([w, h]) => `<option value="${w}x${h}" ${w === size[0] && h === size[1] ? "selected" : ""}>${sizeName([w, h])}</option>`).join("")}
             <option value="custom" ${isCustom ? "selected" : ""}>กำหนดเอง…</option></select>
         </div>
         <div class="row ${isCustom ? "" : "hidden"}" id="customBox" style="margin-top:6px">
@@ -1356,7 +1377,9 @@ function renderLabels() {
       <div class="card ${L.sel.size ? "" : "hidden"}">
         <h3 style="margin-top:0">ตัวอย่างฉลาก (${L.sel.size})</h3>
         <div class="labelprev" id="prev"></div>
-        <p class="muted small">ในแอปเครื่องพิมพ์ให้เลือกพิมพ์จาก "รูปภาพ" และตั้งขนาดฉลากให้ตรง ${size[0]}×${size[1]} มม. · กดค้างที่รูปเพื่อบันทึกทีละรูปได้</p>
+        ${isD11Size(size) ? `<button class="btn pri block" id="d11print" style="margin:8px 0">🖨 พิมพ์ด้วย D11 (${L.sel.size} ดวง)</button>
+        <p class="muted small">ทางสำรอง: กด 📤 ส่งไปแอป NIIMBOT แล้วพิมพ์จาก "รูปภาพ" ขนาด 12×${size[0]} มม.</p>` :
+        `<p class="muted small">ในแอปเครื่องพิมพ์ให้เลือกพิมพ์จาก "รูปภาพ" และตั้งขนาดฉลากให้ตรง ${size[0]}×${size[1]} มม. · กดค้างที่รูปเพื่อบันทึกทีละรูปได้</p>`}
         <div class="row wrap">
           <button class="btn pri" id="share">📤 ส่งไปแอปเครื่องพิมพ์</button>
           <button class="btn" id="dl">⬇️ ดาวน์โหลดรูป</button>
@@ -1367,6 +1390,7 @@ function renderLabels() {
         </div>
       </div>`;
 
+    prPaint(size);
     view().querySelectorAll("[data-mode]").forEach((b) => (b.onclick = () => { if (L.mode !== b.dataset.mode) { L.mode = b.dataset.mode; L.sel = new Set(); draw(); } }));
     $("#size").onchange = (e) => {
       if (e.target.value === "custom") { $("#customBox").classList.remove("hidden"); return; }
@@ -1390,7 +1414,7 @@ function renderLabels() {
 
     const labs = labelsFor().map((l) => ({ ...l, canvas: renderLabel(l, size[0], size[1]) }));
     const prev = $("#prev");
-    labs.forEach((l) => { const im = new Image(); im.src = l.canvas.toDataURL("image/png"); im.style.width = Math.min(170, size[0] * 3.4) + "px"; prev.appendChild(im); });
+    labs.forEach((l) => { const im = new Image(); im.src = l.canvas.toDataURL("image/png"); im.style.width = (size[1] <= 15 ? Math.min(260, size[0] * 6) : Math.min(170, size[0] * 3.4)) + "px"; prev.appendChild(im); });
     const files = async () => Promise.all(labs.map((l) => new Promise((res) => l.canvas.toBlob((b) => res(new File([b], `label-${l.title.replace(/[^\w-]+/g, "_")}.png`, { type: "image/png" })), "image/png"))));
     $("#share").onclick = async () => {
       const fs = await files();
@@ -1407,20 +1431,35 @@ function renderLabels() {
       pa.innerHTML = labs.map((l) => `<img src="${l.canvas.toDataURL("image/png")}" style="width:${size[0]}mm;height:${size[1]}mm">`).join("");
       setTimeout(() => window.print(), 200);
     };
+    const markPrinted = async (ids) => {
+      const now = Date.now();
+      for (let i = 0; i < ids.length; i += 200) {
+        const b = writeBatch(db);
+        for (const id of ids.slice(i, i + 200)) {
+          const s = S.items.get(id);
+          b.update(doc(db, "index", "c" + (s.ch || 0)), { [`items.${id}.${pf()}`]: now });
+          b.set(doc(db, "items", id), { [isBoxMode() ? "boxLabelPrintedAt" : "labelPrintedAt"]: now }, { merge: true });
+        }
+        await b.commit();
+      }
+    };
+    $("#d11print") && ($("#d11print").onclick = async () => {
+      if (!PR.client || PR.state !== "on") return toast("ยังไม่ได้เชื่อมต่อ D11 — กด 🔗 เชื่อมต่อ ด้านบนก่อน", 3500);
+      if (PR.job) return;
+      if (PR.hb.lidClosed === false) return toast("ฝาเครื่องเปิดอยู่ ปิดฝาก่อนพิมพ์", 3500);
+      if (PR.hb.paperInserted === false) return toast("ไม่พบม้วนฉลากในเครื่อง", 3500);
+      const ok = await prPrint(labs, size);
+      const ids = ok.filter((k) => S.items.has(k));
+      if (L.mode !== "loc" && ids.length) {
+        try { await markPrinted(ids); ids.forEach((id) => L.sel.delete(id)); } catch (e) { toast("พิมพ์แล้วแต่บันทึกสถานะไม่สำเร็จ: " + e.code, 4000); }
+      }
+      setTimeout(draw, 300);
+    });
     $("#mark") && ($("#mark").onclick = async () => {
       const ids = [...L.sel].filter((id) => S.items.has(id));
       if (!confirm(`บันทึกว่าพิมพ์ฉลากแล้ว ${ids.length} ชิ้น?`)) return;
       try {
-        const now = Date.now();
-        for (let i = 0; i < ids.length; i += 200) {
-          const b = writeBatch(db);
-          for (const id of ids.slice(i, i + 200)) {
-            const s = S.items.get(id);
-            b.update(doc(db, "index", "c" + (s.ch || 0)), { [`items.${id}.${pf()}`]: now });
-            b.set(doc(db, "items", id), { [isBoxMode() ? "boxLabelPrintedAt" : "labelPrintedAt"]: now }, { merge: true });
-          }
-          await b.commit();
-        }
+        await markPrinted(ids);
         L.sel.clear(); toast("บันทึกแล้ว"); setTimeout(draw, 300);
       } catch (e) { toast("บันทึกไม่สำเร็จ: " + e.code); }
     });
@@ -1428,6 +1467,98 @@ function renderLabels() {
   draw();
 }
 
+
+// =================== Niimbot D11 (Web Bluetooth via niimbluelib) ===================
+const PR = { client: null, state: "off", dev: "", meta: null, hb: {}, rfid: null, job: null, size: null };
+function loadNiim() {
+  if (window.niimbluelib) return Promise.resolve();
+  return new Promise((res, rej) => { const sc = document.createElement("script"); sc.src = "lib/niimbluelib.min.js?v=" + APP_VERSION; sc.onload = res; sc.onerror = () => rej(new Error("โหลดตัวเชื่อมต่อเครื่องพิมพ์ไม่ได้")); document.head.appendChild(sc); });
+}
+async function prConnect() {
+  if (!navigator.bluetooth) return toast("เบราว์เซอร์นี้ไม่รองรับบลูทูธ — ใช้ Chrome บน Android", 4000);
+  PR.state = "ing"; prPaint();
+  try {
+    await loadNiim();
+    const N = window.niimbluelib;
+    if (!PR.client) {
+      const c = (PR.client = new N.NiimbotBluetoothClient());
+      c.on("disconnect", () => { if (PR.state !== "off") PR.state = "lost"; PR.hb = {}; PR.rfid = null; prPaint(); });
+      c.on("heartbeat", (e) => { PR.hb = { ...PR.hb, ...e.data }; prPaint(); });
+      c.on("printerinfofetched", () => { PR.meta = c.getModelMetadata() || null; prPaint(); });
+      c.on("rfidinfofetched", (e) => { PR.rfid = e.info?.labelRfidInfo || null; PR.paper = e.info?.paperInfo || null; prPaint(); });
+    }
+    const r = await PR.client.connect();
+    PR.dev = r?.deviceName || ""; PR.meta = PR.client.getModelMetadata() || null; PR.state = "on"; prPaint();
+    try { await PR.client.fetchRfidInfo(); } catch { }
+  } catch (e) {
+    PR.state = "off"; prPaint();
+    if (e?.name !== "NotFoundError") toast("เชื่อมต่อไม่สำเร็จ: " + (e?.message || e), 4000);
+  }
+}
+async function prDisconnect() { PR.state = "off"; try { await PR.client?.disconnect(); } catch { } PR.hb = {}; PR.rfid = null; prPaint(); }
+function prPaint(size) {
+  if (size) PR.size = size;
+  const el = document.getElementById("prBar"); if (!el) return;
+  const sz = PR.size || [40, 12];
+  const dot = { off: "⚪", ing: "🟡", on: "🟢", lost: "🔴" }[PR.state];
+  const txt = { off: "ยังไม่เชื่อมต่อ", ing: "กำลังเชื่อมต่อ…", on: "เชื่อมต่อแล้ว", lost: "หลุดการเชื่อมต่อ" }[PR.state];
+  const model = PR.meta?.model ? PR.meta.model.replace(/_/g, "-") : (PR.dev || "");
+  const h = PR.hb, chips = [];
+  if (PR.state === "on") {
+    if (h.batteryPercents != null) chips.push(`${h.batteryPercents <= 25 ? "🪫" : "🔋"} ${h.batteryPercents}%`);
+    if (h.paperInserted != null) chips.push(h.paperInserted ? "🧻 มีม้วน" : "⚠️ ไม่มีม้วน");
+    if (h.lidClosed != null) chips.push(h.lidClosed ? "ฝาปิด" : "⚠️ ฝาเปิด");
+    if (PR.paper?.valid && PR.paper.paperWidth && PR.paper.paperHeight) chips.push(`🏷 ${Math.round(PR.paper.paperWidth)}×${Math.round(PR.paper.paperHeight)} มม.`);
+    if (PR.rfid?.tagPresent && PR.rfid.allPaper) chips.push(`เหลือ ~${Math.max(0, PR.rfid.allPaper - PR.rfid.usedPaper)} ดวง`);
+    if (PR.meta?.dpi && PR.meta.dpi !== 203) chips.push(`${PR.meta.dpi} dpi`);
+  }
+  let warn = "";
+  if (PR.state === "on" && PR.paper?.valid && PR.paper.paperHeight && isD11Size(sz) && Math.abs(PR.paper.paperHeight - sz[0]) > 3 && Math.abs(PR.paper.paperWidth - sz[0]) > 3)
+    warn = `<div class="prwarn">⚠️ ม้วนในเครื่องไม่ตรงกับขนาดที่เลือก (12×${sz[0]}) — เปลี่ยนขนาดในช่อง "ขนาดฉลาก"</div>`;
+  if (PR.state === "on" && !isD11Size(sz)) warn = `<div class="prwarn">เลือกขนาด "Niimbot D11" ในช่องขนาดฉลาก เพื่อพิมพ์ตรง</div>`;
+  const j = PR.job;
+  const prog = j ? `<div class="prjob"><div>🖨 กำลังพิมพ์ ${Math.min(j.done + 1, j.total)}/${j.total}</div><div class="prog"><i style="width:${Math.round((j.done / j.total) * 100)}%"></i></div>
+      <button class="btn" id="prStop" ${j.stop ? "disabled" : ""}>${j.stop ? "กำลังหยุดหลังดวงนี้…" : "⏹ หยุด"}</button></div>` : "";
+  const btn = PR.state === "on" ? `<button class="btn" id="prOff" ${j ? "disabled" : ""}>ตัดการเชื่อมต่อ</button>`
+    : PR.state === "ing" ? "" : `<button class="btn pri" id="prOn">🔗 ${PR.state === "lost" ? "เชื่อมต่อใหม่" : "เชื่อมต่อ D11"}</button>`;
+  el.innerHTML = `<div class="prrow"><span class="prst">${dot} <b>เครื่องพิมพ์:</b> ${txt}${PR.state === "on" && model ? ` · ${esc(model)}` : ""}</span>${btn}</div>
+    ${chips.length ? `<div class="prchips">${chips.map((c) => `<span>${c}</span>`).join("")}</div>` : ""}${warn}${prog}
+    ${!navigator.bluetooth ? `<div class="muted small">เบราว์เซอร์นี้ใช้บลูทูธไม่ได้ (ต้องเป็น Chrome บน Android) — ใช้ 📤 ส่งไปแอป NIIMBOT แทน</div>` : ""}`;
+  el.querySelector("#prOn") && (el.querySelector("#prOn").onclick = prConnect);
+  el.querySelector("#prOff") && (el.querySelector("#prOff").onclick = prDisconnect);
+  el.querySelector("#prStop") && (el.querySelector("#prStop").onclick = () => { if (PR.job) { PR.job.stop = true; prPaint(); } });
+}
+// prints labels one task per label so each success is known; returns keys printed OK
+async function prPrint(labs, size) {
+  const N = window.niimbluelib, c = PR.client, ok = [];
+  const meta = c.getModelMetadata(), dpi = meta?.dpi || 203, dir = meta?.printDirection || "left";
+  const taskName = c.getPrintTaskType() || "D11_V1";
+  const density = meta?.densityDefault ?? 2;
+  PR.job = { total: labs.length, done: 0, stop: false }; prPaint();
+  c.stopHeartbeat();
+  let err = null;
+  try {
+    for (const l of labs) {
+      if (PR.job.stop || PR.state !== "on") break;
+      const img = N.ImageEncoder.encodeCanvas(renderLabel(l, size[0], size[1], dpi / 25.4), N.PageColorType.SingleColor, dir);
+      const task = c.protocol.newPrintTask(taskName, { totalPages: 1, density, labelType: N.LabelType.WithGaps });
+      try {
+        await task.printInit();
+        await task.printPage(img, 1);
+        await task.waitForPageFinished();
+        await task.waitForFinished();
+      } finally { try { await task.printEnd(); } catch { } }
+      ok.push(l.key); PR.job.done = ok.length; prPaint();
+    }
+  } catch (e) { err = e; }
+  const total = PR.job.total; PR.job = null;
+  if (PR.state === "on") { c.startHeartbeat(); try { await c.fetchRfidInfo(); } catch { } }
+  prPaint();
+  if (err) toast(`พิมพ์หยุดที่ดวงที่ ${ok.length + 1}/${total}: ${err.message || err}${ok.length ? ` (สำเร็จ ${ok.length} ดวง)` : ""}`, 6000);
+  else if (ok.length < total) toast(`หยุดแล้ว พิมพ์สำเร็จ ${ok.length}/${total} ดวง`, 4000);
+  else toast(`พิมพ์เสร็จ ${ok.length} ดวง ✅`);
+  return ok;
+}
 
 // =================== update check ===================
 try { const u = new URL(location.href); if (u.searchParams.has("u")) { u.searchParams.delete("u"); history.replaceState(null, "", u.pathname + u.search + u.hash); } } catch { }
@@ -1527,6 +1658,17 @@ const HELP = [
       <li>พิมพ์เสร็จกด <b>✅ บันทึกว่าพิมพ์แล้ว</b></li>
     </ol>
     <p class="muted">ในแอปเครื่องพิมพ์ให้พิมพ์จาก "รูปภาพ" และตั้งขนาดฉลากให้ตรงกับที่เลือก ไม่ต้องย่อ/ขยายรูป</p>`],
+  ["🖨 เครื่องพิมพ์ Niimbot D11", `
+    <p>พิมพ์ตรงจากแอปผ่านบลูทูธ ใช้ได้กับ <b>Chrome บน Android</b> (iPhone/Safari ไม่รองรับ ให้ใช้ทางสำรอง)</p>
+    <ol>
+      <li>เปิดเครื่อง D11 · เปิดบลูทูธมือถือ · <b>ปิดแอป NIIMBOT</b> (ถ้าแอปนั้นต่ออยู่ ToyDex จะต่อไม่ได้)</li>
+      <li>หน้า 🏷️ ฉลาก → แถบ <b>เครื่องพิมพ์</b> ด้านบน → กด <b>🔗 เชื่อมต่อ D11</b> → เลือกชื่อเครื่อง (ขึ้นต้น D11) ครั้งแรก Chrome อาจขอสิทธิ์ "อุปกรณ์ใกล้เคียง"</li>
+      <li>สถานะ: ⚪ ยังไม่เชื่อมต่อ · 🟡 กำลังเชื่อมต่อ · 🟢 เชื่อมต่อแล้ว · 🔴 หลุด (กดเชื่อมต่อใหม่) เมื่อต่อแล้วแสดง 🔋 แบต · ม้วน · ฝา · จำนวนดวงที่เหลือ (ถ้าเครื่องส่งค่ามา)</li>
+      <li>ขนาดฉลากเลือก <b>Niimbot D11 · 12 × 40</b> หรือ <b>12 × 30</b> ให้ตรงกับม้วน</li>
+      <li>ติ๊กรายการ → <b>🖨 พิมพ์ด้วย D11</b> → แถบความคืบหน้า "กำลังพิมพ์ 3/10" กด ⏹ หยุด ได้ (หยุดหลังดวงที่กำลังพิมพ์)</li>
+      <li>ของเล่น/กล่องที่พิมพ์สำเร็จ ระบบ<b>บันทึกว่าพิมพ์แล้วให้เอง</b> ถ้าหยุดกลางทาง บันทึกเฉพาะดวงที่พิมพ์ได้</li>
+    </ol>
+    <p class="muted">ปิด/เปิดแอปใหม่ต้องกดเชื่อมต่อใหม่ทุกครั้ง (Chrome ไม่ให้เว็บต่อบลูทูธเอง) · ทางสำรอง: กด 📤 ส่งไปแอป NIIMBOT แล้วพิมพ์จาก "รูปภาพ" ขนาด 12×40 หรือ 12×30</p>`],
   ["⚙️ ตั้งค่า", `
     <ul>
       <li><b>ตัวย่อรหัสของที่ไม่ระบุซีรีส์</b> (ค่าเริ่มต้น OT) · ตัวย่อของแต่ละซีรีส์แก้ได้ในหัวข้อ "ซีรีส์"</li>
@@ -1547,6 +1689,7 @@ const HELP = [
     </ul>`],
 ];
 const CHANGELOG = [
+  ["2.9", "พิมพ์ตรงด้วย Niimbot D11 ผ่านบลูทูธ (Chrome Android) พร้อมแถบสถานะเครื่องพิมพ์ แบต/ม้วน/ฝา/ความคืบหน้า · ขนาดฉลาก D11 12×40 และ 12×30 · บันทึกว่าพิมพ์แล้วอัตโนมัติ"],
   ["2.8", "แสดงมูลค่าประเมินในการ์ดรายการแต่ละชิ้น (ใต้ราคา)"],
   ["2.7", "ข้อมูลตัวอย่างเป็นของเล่นหลากชนิด (ตุ๊กตา ตุ๊กตาหมี หุ่นยนต์ ฟิกเกอร์ ตัวต่อ เครื่องบิน) · มีรูปวาดตุ๊กตาและตุ๊กตาหมี · ใส่มูลค่าประเมินให้ข้อมูลตัวอย่าง"],
   ["2.6", "ข้อความใต้ชื่อแอปเปลี่ยนเป็น \"สร้างด้วยความรักภรรยา ❤\""],
