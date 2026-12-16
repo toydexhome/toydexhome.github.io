@@ -9,7 +9,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const APP_VERSION = "6.7";
+const APP_VERSION = "6.8";
 const EDITORS = ["rerk.th@gmail.com", "sasiporn.yanil@gmail.com"];
 const CHUNK_SIZE = 1500;
 const STATUS = { owned: "มีในคลัง", wish: "Wish list", sold: "ขายแล้ว" };
@@ -195,7 +195,7 @@ function renderList(keepScroll) {
     <div class="search">
       <input id="q" type="search" placeholder="🔍 ค้นหา รหัส ชื่อ ยี่ห้อ ซีรีส์…" value="${esc(f.q)}">
       <div class="strow">
-        <button class="chip fbtn ${nf ? "on" : ""}" id="more">ตัวกรอง${nf ? " " + nf : ""} ▾</button>
+        <button class="chip fbtn ${nf ? "on" : ""}" id="more">ตัวกรอง${nf ? " " + nf : ""} ▾</button>${nf ? `<button class="chip fbtn clrF" data-clrf aria-label="ล้างตัวกรอง">✕</button>` : ""}
         <div class="chipscroll"><div class="chips" id="stChips">
           ${["all", "owned", "wish", "sold"].map((k) => `<button class="chip ${f.status === k ? "on" : ""}" data-st="${k}">${k === "all" ? "ทั้งหมด" : STATUS[k]} ${counts[k]}</button>`).join("")}
         </div><span class="morehint">›</span></div>
@@ -211,6 +211,7 @@ function renderList(keepScroll) {
           ${[["new", "ล่าสุด"], ["code", "รหัส"], ["name", "ชื่อ"], ["year", "ปีที่ออก"], ["price", "ราคา"]]
             .map(([v, t]) => `<option value="${v}" ${f.sort === v ? "selected" : ""}>เรียง: ${t}</option>`).join("")}
         </select>
+        ${nf ? `<button type="button" class="btn clrAll" data-clrf>✕ ล้างตัวกรอง</button>` : ""}
       </div>
     </div>
     ${f.pl ? `<div class="banner"><span>${f.pl === "-" ? "📍 ยังไม่ระบุที่เก็บ" : esc(placeLabel(f.pl, f.ps))}</span>${f.pl !== "-" ? `<a class="btn" style="flex:none;padding:6px 10px" href="#/p/${f.pl}">เปิดหน้าที่เก็บ</a>` : ""}<button class="btn" style="flex:none;padding:6px 10px" id="clrLoc">ล้าง</button></div>` : ""}
@@ -224,10 +225,11 @@ function renderList(keepScroll) {
   view().querySelectorAll("[data-view]").forEach((b) => (b.onclick = () => { S.view = b.dataset.view; lsSet("toydex.view", S.view); renderList(true); }));
   $("#clrLoc") && ($("#clrLoc").onclick = () => { f.pl = f.ps = ""; renderList(); });
   $("#more").onclick = () => { S._showF = !S._showF; $("#filters").classList.toggle("hidden"); };
+  view().querySelectorAll("[data-clrf]").forEach((b) => (b.onclick = () => { ["ser", "cat", "ln", "br", "pl", "ps", "bx", "hd"].forEach((k) => (f[k] = "")); renderList(true); }));
   { const sc = $("#stChips"), box = sc.parentElement;
     const upd = () => { const more = sc.scrollWidth - sc.clientWidth - sc.scrollLeft > 4; box.classList.toggle("fadeR", more); box.classList.toggle("fadeL", sc.scrollLeft > 4); };
     sc.addEventListener("scroll", upd, { passive: true }); requestAnimationFrame(upd); }
-  view().querySelectorAll("select[data-f]").forEach((s) => (s.onchange = () => { f[s.dataset.f] = s.value; if (s.dataset.f === "pl") { f.ps = ""; renderList(); } else if (s.dataset.f === "ser") { f.cat = f.ln = ""; renderList(); } else if (s.dataset.f === "cat") { f.ln = ""; renderList(); } else drawGrid(); }));
+  view().querySelectorAll("select[data-f]").forEach((s) => (s.onchange = () => { f[s.dataset.f] = s.value; if (s.dataset.f === "pl") { f.ps = ""; renderList(); } else if (s.dataset.f === "ser") { f.cat = f.ln = ""; renderList(); } else if (s.dataset.f === "cat") { f.ln = ""; renderList(); } else renderList(true); }));
   drawGrid();
   if (keepScroll) window.scrollTo(0, y);
 }
@@ -2116,7 +2118,7 @@ const HELP = [
   ["🔍 ค้นหา กรอง และป้ายบนรูป", `
     <p><b>ช่องค้นหา</b> ค้นจากรหัส ชื่อ ยี่ห้อ ซีรีส์ หมวดหมู่ เลขรุ่น และปี</p>
     <p><b>ปุ่มสถานะ</b> ทั้งหมด / มีในคลัง / Wish list / ขายแล้ว (ตัวเลข = จำนวน)</p>
-    <p><b>ตัวกรอง ▾</b> (ปุ่มซ้ายสุดของแถวสถานะ ถ้ามีตัวกรองค้างอยู่จะขึ้นตัวเลข เช่น ตัวกรอง 2 · แถวปุ่มสถานะเลื่อนซ้ายขวาได้ ดูจากขอบจางและ ›) หมวด · ซีรีส์ · ยี่ห้อ · ที่เก็บ · ชั้น · กล่อง · สภาพ · เรียงลำดับ</p>
+    <p><b>ตัวกรอง ▾</b> (ปุ่มซ้ายสุดของแถวสถานะ ถ้ามีตัวกรองค้างอยู่จะขึ้นตัวเลข เช่น ตัวกรอง 2 และมีปุ่ม ✕ ข้างๆ (กับปุ่ม ✕ ล้างตัวกรอง ท้ายหน้าต่างตัวกรอง) กดเพื่อล้างทุกช่องในครั้งเดียว ไม่แตะคำค้นหา สถานะ และการเรียง · แถวปุ่มสถานะเลื่อนซ้ายขวาได้ ดูจากขอบจางและ ›) หมวด · ซีรีส์ · ยี่ห้อ · ที่เก็บ · ชั้น · กล่อง · สภาพ · เรียงลำดับ</p>
     <p>เลือก <b>ซีรีส์</b> แล้วมีกล่องสรุป: มีแล้วกี่ตัว · Wish list · ขายแล้ว · มูลค่าในคลัง</p>
     <p><b>รูปกล่องอ้างอิง</b> ของที่เลือก "ไม่มีกล่อง" ยังใส่รูปกล่องได้ (เช่น ทิ้งกล่องไปแล้ว หรือหารูปจากเน็ต) แสดงเป็น "📦 รูปกล่อง (อ้างอิง)" ในหน้าของเล่น ไม่มี QR และที่เก็บกล่อง · ถ้าภายหลังได้กล่องมา เปลี่ยนเป็น "มีกล่อง" รูปเดิมยังอยู่</p>
     <p><b>ป้ายบนรูป</b> ×3 = มี 3 ชิ้น (รหัสเดียวกัน) · 📦 = กล่องอยู่ด้วยกัน · 📦↗ = กล่องแยกเก็บ · ไม่มีกล่อง · มือ1 / มือ2</p>`],
@@ -2198,6 +2200,7 @@ const HELP = [
     </ul>`],
 ];
 const CHANGELOG = [
+  ["6.8", "หน้าแรก: ปุ่ม ✕ ล้างตัวกรอง (ข้างปุ่มตัวกรอง และท้ายหน้าต่างตัวกรอง) ล้างทุกช่องในครั้งเดียว · ตัวเลขบนปุ่มตัวกรองอัปเดตทันที"],
   ["6.7", "ครอปรูป: เปิดมาเห็นรูปทั้งตัว ส่วนที่ไม่มีภาพเป็นสีขาว · ซูมออกได้ถึงเต็มรูป ซูมเข้าเพื่อตัดได้เหมือนเดิม"],
   ["6.6", "มุมมองแบบแถว: ป้ายสถานะย้ายจากบนรูปไปเรียงเหนือรหัส รูปโล่ง (แบบตารางเหมือนเดิม)"],
   ["6.5", "หน้าแรก: ปุ่มตัวกรองอยู่ซ้ายสุด (บอกจำนวนตัวกรองที่ใช้อยู่) · แถวสถานะมีขอบจาง + › บอกว่าเลื่อนได้ · หน้าต่างตัวกรองตัวเล็กลง"],

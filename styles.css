@@ -413,3 +413,6 @@ input:focus,select:focus,textarea:focus{box-shadow:inset 0 0 0 2px #7C74E6}
 .grid.rows .tile .rtags .badge,.grid.rows .tile .rtags .tag{position:static;font-size:10.5px}
 /* v6.7: crop frame visible on white */
 .cropstage{box-shadow:0 0 0 1px #D8CFC2}
+/* v6.8: clear filters */
+.strow .clrF{flex:none;min-width:36px;padding:0 10px}
+.filters .clrAll{grid-column:1/-1;min-height:32px;font-size:13px}
