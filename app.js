@@ -9,7 +9,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const APP_VERSION = "5.4";
+const APP_VERSION = "5.5";
 const EDITORS = ["rerk.th@gmail.com", "sasiporn.yanil@gmail.com"];
 const CHUNK_SIZE = 1500;
 const STATUS = { owned: "มีในคลัง", wish: "Wish list", sold: "ขายแล้ว" };
@@ -733,7 +733,7 @@ async function renderForm(id) {
           <label class="btn" style="margin:0">📷 ถ่ายรูปกล่อง<input type="file" accept="image/*" capture="environment" id="bcam" hidden></label>
           <label class="btn" style="margin:0">🖼 เลือกรูป<input type="file" accept="image/*" id="bgal" hidden></label>
         </div>
-        <label id="boxWithRow" style="display:flex;align-items:center;gap:8px;color:var(--ink);font-size:15px;margin-top:12px">
+        <label id="boxWithRow" style="display:flex;align-items:center;gap:8px;color:var(--ink);font-size:16px;margin-top:12px">
           <input type="checkbox" id="boxWith" style="width:22px;height:22px" ${it.boxWith === false ? "" : "checked"}> กล่องอยู่คู่กับตัวสินค้า</label>
         <div id="boxLocBox">
           <label>กล่องเก็บที่</label>
@@ -2039,6 +2039,7 @@ setInterval(checkUpdate, 30 * 60 * 1000);
 // =================== help ===================
 const HELP = [
   ["🚀 เริ่มต้นใช้งาน", `
+    <p><b>ตัวหนังสือ</b> ใช้ 5 ขนาดเท่ากันทุกหน้า: ชื่อหน้า · หัวข้อ · เนื้อหา/ช่องกรอก/ปุ่ม · ชื่อช่อง · คำอธิบายเล็ก · หัวแอปเป็นสีน้ำเงินม่วงเข้ม</p>
     <p><b>หน้าตาแอป</b> ใช้มาตรฐาน Material Design 3 ชุดสี Baseline · ปุ่มหลัก (เช่น บันทึก) = ม่วงทึบ · ปุ่มรอง = ลาเวนเดอร์อ่อน · ปุ่มลบ/ออก = ชมพูอ่อน · ตัวเลือก (สถานะ กล่อง สภาพ ชั้น) เป็นปุ่มแยกกัน ตัวที่เลือกอยู่มี ✓ · ช่องกรอก = พื้นขาวมีกรอบ แตะแล้วกรอบม่วง</p>
     <p><b>เลขเวอร์ชัน</b> ดูได้หลังชื่อแอปบนหัวแอป เช่น ToyDex (v4.9) และใต้ปุ่มในหน้าล็อกอิน</p>
     <p><b>ล็อกอิน</b> กด "ล็อกอินด้วย Google" ใช้ได้เฉพาะ 2 อีเมลที่ตั้งไว้ (rerk.th@gmail.com และ sasiporn.yanil@gmail.com) อีเมลอื่นเข้าไม่ได้ · มุมขวาบนแสดงชื่อเล่นของคนที่ล็อกอิน (👤 ฤกษ์ / 👤 โอ๊ต) และประวัติแต่ละชิ้นก็บอกชื่อเล่นว่าใครทำ</p>
@@ -2170,6 +2171,7 @@ const HELP = [
     </ul>`],
 ];
 const CHANGELOG = [
+  ["5.5", "หัวแอปกลับเป็นสีน้ำเงินม่วงเข้มเดิม · ตัวหนังสือทั้งแอปเหลือ 5 ขนาด (20/17/16/14/13) เท่ากันทุกหน้า"],
   ["5.4", "หน้าตาตามมาตรฐาน Material Design 3 (ชุดสี Baseline): ตัวเลือกเป็นปุ่มแยกกัน เลือกแล้วมี ✓ · ปุ่มหลัก/รอง/ลบ แยกชัด · ช่องกรอกมีกรอบ · ปุ่มกดง่ายขึ้น"],
   ["5.3", "ธีมใหม่ตามชุดสี แมกโนเลีย · แพลทินัม · นู้ด · ม่วงอ่อนจาง · เสจ ทั้งแอป · ตัวหนังสือบนพาสเทลเป็นสีเกือบดำตัวหนา อ่านชัด"],
   ["5.2", "ธีมพาสเทลทั้งแอป: ปุ่มกดมีสีพื้นและเงา ช่องกรอกพื้นขาวขอบชัด ปุ่มตัวเลือกเลือกแล้วเป็นสีพาสเทล · สภาพย้ายไปบรรทัดของตัวเองในฟอร์ม"],
