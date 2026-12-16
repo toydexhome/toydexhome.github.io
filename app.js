@@ -9,7 +9,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const APP_VERSION = "6.5";
+const APP_VERSION = "6.6";
 const EDITORS = ["rerk.th@gmail.com", "sasiporn.yanil@gmail.com"];
 const CHUNK_SIZE = 1500;
 const STATUS = { owned: "มีในคลัง", wish: "Wish list", sold: "ขายแล้ว" };
@@ -308,12 +308,14 @@ function boxTag(s) {
   return "";
 }
 function tileHtml(s) {
+  const tg = `${s.q > 1 ? `<span class="tag">×${s.q}</span>` : ""}${s.lp ? `<span class="tag">🏷 พิมพ์แล้ว</span>` : ""}${boxTag(s)}${s.hd === "used" ? `<span class="tag">มือสอง</span>` : s.hd === "new" ? `<span class="tag">แกะโชว์</span>` : s.hd === "sealed" ? `<span class="tag">🆕 ซีล</span>` : ""}`;
   return `
     <a class="tile" href="#/item/${s.id}">
       <span class="badge ${s.st}">${STATUS[s.st]}</span>
-      ${s.bx || s.hd || s.q > 1 || s.lp ? `<span class="tags">${s.q > 1 ? `<span class="tag">×${s.q}</span>` : ""}${s.lp ? `<span class="tag">🏷 พิมพ์แล้ว</span>` : ""}${boxTag(s)}${s.hd === "used" ? `<span class="tag">มือสอง</span>` : s.hd === "new" ? `<span class="tag">แกะโชว์</span>` : s.hd === "sealed" ? `<span class="tag">🆕 ซีล</span>` : ""}</span>` : ""}
+      ${tg ? `<span class="tags">${tg}</span>` : ""}
       <div class="ph" data-thumb="${s.id}" data-v="${s.pv || 0}">${s.pv ? "" : "🧸"}</div>
       <div class="meta">
+        <div class="rtags"><span class="badge ${s.st}">${STATUS[s.st]}</span>${tg}</div>
         <div class="code">${esc(s.c)}</div>
         <div class="name">${esc(s.n)}</div>
         <div class="sub">${esc([s.br, s.yr].filter(Boolean).join(" · ") || "-")}</div>
@@ -2058,7 +2060,7 @@ setInterval(checkUpdate, 30 * 60 * 1000);
 const HELP = [
   ["🚀 เริ่มต้นใช้งาน", `
     <p><b>หน้าตาแอป</b> สีหลักม่วง #7C74E6 (หัวแอป ปุ่มหลัก ตัวเลือกที่เลือก ใช้สีเดียวกัน) ตัวหนังสือบนสีม่วงเป็นสีขาว · พื้นครีม · ตัวหนังสือ 5 ขนาด (18/15/14/13/12) · ปุ่มสูง 40 ตัวเลือกสูง 36 มุมโค้งน้อย · ปุ่ม = พื้นสี · ช่องกรอก = พื้นขาวมีเส้นขอบ · ช่องติ๊กเป็นสี่เหลี่ยมมาตรฐาน · หน้ารายการ: ป้ายบนรูป (สถานะ · จำนวน · กล่อง · สภาพ) เรียงบรรทัดละป้ายชิดซ้ายบน ตัวเล็ก ไม่บังรูป</p>
-    <p><b>หน้ารายการ</b> ปุ่ม ☰ แถว / ▦ ตาราง ใต้ช่องค้นหา เลือกแบบที่ชอบ แอปจำไว้</p>
+    <p><b>หน้ารายการ</b> ปุ่ม ☰ แถว / ▦ ตาราง ใต้ช่องค้นหา เลือกแบบที่ชอบ แอปจำไว้ · แบบแถว ป้ายสถานะ (มีในคลัง · กล่อง · สภาพ · พิมพ์แล้ว) อยู่เหนือรหัส ไม่ทับรูป · แบบตาราง ป้ายอยู่บนรูป</p>
     <p><b>เลขเวอร์ชัน</b> ดูได้หลังชื่อแอปบนหัวแอป เช่น ToyDex (v4.9) และใต้ปุ่มในหน้าล็อกอิน</p>
     <p><b>ล็อกอิน</b> กด "ล็อกอินด้วย Google" ใช้ได้เฉพาะ 2 อีเมลที่ตั้งไว้ (rerk.th@gmail.com และ sasiporn.yanil@gmail.com) อีเมลอื่นเข้าไม่ได้ · มุมขวาบนแสดงชื่อเล่นของคนที่ล็อกอิน (👤 ฤกษ์ / 👤 โอ๊ต) และประวัติแต่ละชิ้นก็บอกชื่อเล่นว่าใครทำ</p>
     <p><b>ติดตั้งเป็นแอป</b> เปิดเว็บใน Chrome → เมนู ⋮ → <i>เพิ่มลงในหน้าจอหลัก</i> / iPhone: Safari → ปุ่มแชร์ → <i>เพิ่มไปยังหน้าจอโฮม</i></p>
@@ -2191,6 +2193,7 @@ const HELP = [
     </ul>`],
 ];
 const CHANGELOG = [
+  ["6.6", "มุมมองแบบแถว: ป้ายสถานะย้ายจากบนรูปไปเรียงเหนือรหัส รูปโล่ง (แบบตารางเหมือนเดิม)"],
   ["6.5", "หน้าแรก: ปุ่มตัวกรองอยู่ซ้ายสุด (บอกจำนวนตัวกรองที่ใช้อยู่) · แถวสถานะมีขอบจาง + › บอกว่าเลื่อนได้ · หน้าต่างตัวกรองตัวเล็กลง"],
   ["6.4", "ตั้งค่า → หมวดหมู่ ประเภท ยี่ห้อ ใช้ป้ายแบบย่อขนาดเดียวกับซีรีส์ (เฉพาะหน้าตั้งค่า)"],
   ["6.3", "ตั้งค่า → ซีรีส์: แสดงแบบย่อ ตัวเล็ก หลายตัวต่อบรรทัด (ข้อยกเว้นกฎขนาด)"],

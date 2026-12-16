@@ -406,3 +406,8 @@ input:focus,select:focus,textarea:focus{box-shadow:inset 0 0 0 2px #7C74E6}
 /* compact filter panel (same size as settings series chips) */
 .filters{gap:4px}
 .filters select{min-height:32px;height:32px;padding:4px 26px 4px 10px;font-size:13px;background-position:calc(100% - 14px) 50%,calc(100% - 9px) 50%}
+/* v6.6: rows view — status tags above code, photo clean */
+.tile .rtags{display:none}
+.grid.rows .tile>.badge,.grid.rows .tile>.tags{display:none}
+.grid.rows .tile .rtags{display:flex;flex-wrap:wrap;gap:3px;margin-bottom:4px}
+.grid.rows .tile .rtags .badge,.grid.rows .tile .rtags .tag{position:static;font-size:10.5px}
