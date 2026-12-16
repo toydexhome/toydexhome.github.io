@@ -9,7 +9,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const APP_VERSION = "5.3";
+const APP_VERSION = "5.4";
 const EDITORS = ["rerk.th@gmail.com", "sasiporn.yanil@gmail.com"];
 const CHUNK_SIZE = 1500;
 const STATUS = { owned: "มีในคลัง", wish: "Wish list", sold: "ขายแล้ว" };
@@ -1090,7 +1090,7 @@ async function cropper(file, outSize = 600) {
 
 // ---------- settings ----------
 // settings sections: icon, colour — each list gets its own colour so you always know which group you're in
-const SEC = { places: ["🗄", "ที่เก็บ", "#9DAC7B"], series: ["🎬", "ซีรีส์", "#B8B9D8"], categories: ["🗂", "หมวดหมู่", "#DFC0B2"], lines: ["🏷", "ประเภท", "#EEDBE0"], brands: ["🏭", "ยี่ห้อ", "#E6D3E6"] };
+const SEC = { places: ["🗄", "ที่เก็บ", "#E8DEF8"], series: ["🎬", "ซีรีส์", "#EADDFF"], categories: ["🗂", "หมวดหมู่", "#FFD8E4"], lines: ["🏷", "ประเภท", "#E7E0EC"], brands: ["🏭", "ยี่ห้อ", "#F9DEDC"] };
 function setupSections() {
   const secs = [...view().querySelectorAll(".sec")]; if (!secs.length) return;
   const tb = document.querySelector(".topbar"), top = tb ? tb.offsetHeight : 0;
@@ -2039,7 +2039,7 @@ setInterval(checkUpdate, 30 * 60 * 1000);
 // =================== help ===================
 const HELP = [
   ["🚀 เริ่มต้นใช้งาน", `
-    <p><b>สีในแอป</b> ใช้ชุดพาสเทล 5 สี (แมกโนเลีย · แพลทินัม · นู้ด · ม่วงอ่อนจาง · เสจ) ตัวหนังสือเกือบดำตัวหนา · ปุ่มกด = พื้นสีพาสเทลมีขอบ (ปุ่มหลักม่วงอ่อนจาง ปุ่มลบสีนู้ด) · ช่องกรอก = พื้นขาวขอบม่วงอ่อน · ตัวเลือกที่เลือกอยู่ = พื้นม่วงอ่อนจาง · มีในคลัง = เสจ · Wish list = นู้ด · ขายแล้ว = แพลทินัม</p>
+    <p><b>หน้าตาแอป</b> ใช้มาตรฐาน Material Design 3 ชุดสี Baseline · ปุ่มหลัก (เช่น บันทึก) = ม่วงทึบ · ปุ่มรอง = ลาเวนเดอร์อ่อน · ปุ่มลบ/ออก = ชมพูอ่อน · ตัวเลือก (สถานะ กล่อง สภาพ ชั้น) เป็นปุ่มแยกกัน ตัวที่เลือกอยู่มี ✓ · ช่องกรอก = พื้นขาวมีกรอบ แตะแล้วกรอบม่วง</p>
     <p><b>เลขเวอร์ชัน</b> ดูได้หลังชื่อแอปบนหัวแอป เช่น ToyDex (v4.9) และใต้ปุ่มในหน้าล็อกอิน</p>
     <p><b>ล็อกอิน</b> กด "ล็อกอินด้วย Google" ใช้ได้เฉพาะ 2 อีเมลที่ตั้งไว้ (rerk.th@gmail.com และ sasiporn.yanil@gmail.com) อีเมลอื่นเข้าไม่ได้ · มุมขวาบนแสดงชื่อเล่นของคนที่ล็อกอิน (👤 ฤกษ์ / 👤 โอ๊ต) และประวัติแต่ละชิ้นก็บอกชื่อเล่นว่าใครทำ</p>
     <p><b>ติดตั้งเป็นแอป</b> เปิดเว็บใน Chrome → เมนู ⋮ → <i>เพิ่มลงในหน้าจอหลัก</i> / iPhone: Safari → ปุ่มแชร์ → <i>เพิ่มไปยังหน้าจอโฮม</i></p>
@@ -2170,6 +2170,7 @@ const HELP = [
     </ul>`],
 ];
 const CHANGELOG = [
+  ["5.4", "หน้าตาตามมาตรฐาน Material Design 3 (ชุดสี Baseline): ตัวเลือกเป็นปุ่มแยกกัน เลือกแล้วมี ✓ · ปุ่มหลัก/รอง/ลบ แยกชัด · ช่องกรอกมีกรอบ · ปุ่มกดง่ายขึ้น"],
   ["5.3", "ธีมใหม่ตามชุดสี แมกโนเลีย · แพลทินัม · นู้ด · ม่วงอ่อนจาง · เสจ ทั้งแอป · ตัวหนังสือบนพาสเทลเป็นสีเกือบดำตัวหนา อ่านชัด"],
   ["5.2", "ธีมพาสเทลทั้งแอป: ปุ่มกดมีสีพื้นและเงา ช่องกรอกพื้นขาวขอบชัด ปุ่มตัวเลือกเลือกแล้วเป็นสีพาสเทล · สภาพย้ายไปบรรทัดของตัวเองในฟอร์ม"],
   ["5.1", "สภาพมี 3 แบบ: กล่องซีล · แกะโชว์ · มือสอง (ของที่เคยเป็น มือหนึ่ง แสดงเป็น แกะโชว์)"],
