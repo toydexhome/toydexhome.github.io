@@ -411,3 +411,5 @@ input:focus,select:focus,textarea:focus{box-shadow:inset 0 0 0 2px #7C74E6}
 .grid.rows .tile>.badge,.grid.rows .tile>.tags{display:none}
 .grid.rows .tile .rtags{display:flex;flex-wrap:wrap;gap:3px;margin-bottom:4px}
 .grid.rows .tile .rtags .badge,.grid.rows .tile .rtags .tag{position:static;font-size:10.5px}
+/* v6.7: crop frame visible on white */
+.cropstage{box-shadow:0 0 0 1px #D8CFC2}

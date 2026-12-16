@@ -9,7 +9,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const APP_VERSION = "6.6";
+const APP_VERSION = "6.7";
 const EDITORS = ["rerk.th@gmail.com", "sasiporn.yanil@gmail.com"];
 const CHUNK_SIZE = 1500;
 const STATUS = { owned: "มีในคลัง", wish: "Wish list", sold: "ขายแล้ว" };
@@ -1035,7 +1035,7 @@ async function cropper(file, outSize = 600) {
     m.innerHTML = `
       <div class="cropbox">
         <div class="cropstage" id="stage"><canvas id="cv"></canvas><div class="grid3"></div></div>
-        <div class="muted small" style="margin:8px 0">ลากเพื่อเลื่อน · ถ่างสองนิ้วหรือใช้แถบเพื่อซูม</div>
+        <div class="muted small" style="margin:8px 0">เริ่มที่เห็นรูปทั้งรูป (ขอบขาว) · ลากเพื่อเลื่อน · ถ่างสองนิ้วหรือใช้แถบเพื่อซูม</div>
         <input type="range" id="zoom" min="1" max="4" step="0.01" value="1">
         <div class="row" style="margin-top:10px">
           <button class="btn" id="rot">⟳ หมุน</button>
@@ -1049,16 +1049,20 @@ async function cropper(file, outSize = 600) {
     cv.width = cv.height = size;
     let zoom = 1, ox = 0, oy = 0; // offset in stage px (canvas px)
     const cover = () => size / Math.min(base.width, base.height);
+    const zMin = () => Math.min(base.width, base.height) / Math.max(base.width, base.height); // whole photo fits, white sides
+    const fit = (o, w) => (w <= size ? (size - w) / 2 : Math.min(0, Math.max(size - w, o)));
     const clamp = () => {
-      const sc = cover() * zoom, w = base.width * sc, h = base.height * sc;
-      ox = Math.min(0, Math.max(size - w, ox)); oy = Math.min(0, Math.max(size - h, oy));
+      const sc = cover() * zoom;
+      ox = fit(ox, base.width * sc); oy = fit(oy, base.height * sc);
     };
+    const initZoom = () => { zoom = zMin(); $("#zoom").min = zoom; $("#zoom").value = zoom; };
+    initZoom();
     const center = () => { const sc = cover() * zoom; ox = (size - base.width * sc) / 2; oy = (size - base.height * sc) / 2; };
-    const draw = () => { clamp(); const sc = cover() * zoom; ctx.fillStyle = "#111"; ctx.fillRect(0, 0, size, size); ctx.drawImage(base, ox, oy, base.width * sc, base.height * sc); };
+    const draw = () => { clamp(); const sc = cover() * zoom; ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, size, size); ctx.drawImage(base, ox, oy, base.width * sc, base.height * sc); };
     center(); draw();
 
     const setZoom = (z, cx = size / 2, cy = size / 2) => {
-      z = Math.max(1, Math.min(4, z));
+      z = Math.max(zMin(), Math.min(4, z));
       const sc0 = cover() * zoom, sc1 = cover() * z;
       ox = cx - (cx - ox) * (sc1 / sc0); oy = cy - (cy - oy) * (sc1 / sc0);
       zoom = z; $("#zoom").value = z; draw();
@@ -1086,7 +1090,7 @@ async function cropper(file, outSize = 600) {
     $("#rot").onclick = () => {
       const r = document.createElement("canvas"); r.width = base.height; r.height = base.width;
       const c = r.getContext("2d"); c.translate(r.width, 0); c.rotate(Math.PI / 2); c.drawImage(base, 0, 0);
-      base = r; zoom = 1; $("#zoom").value = 1; center(); draw();
+      base = r; initZoom(); center(); draw();
     };
     const close = (val) => { m.classList.add("hidden"); m.innerHTML = ""; resolve(val); };
     $("#cancel").onclick = () => close(null);
@@ -1095,6 +1099,7 @@ async function cropper(file, outSize = 600) {
         const c = document.createElement("canvas"); c.width = c.height = px;
         const f = px / size, sc = cover() * zoom * f;
         const x = c.getContext("2d"); x.imageSmoothingQuality = "high";
+        x.fillStyle = "#fff"; x.fillRect(0, 0, px, px);
         x.drawImage(base, ox * f, oy * f, base.width * sc, base.height * sc);
         return encode(c, q);
       };
@@ -2069,7 +2074,7 @@ const HELP = [
   ["＋ เพิ่ม / แก้ไขของเล่น", `
     <p>กด <b>＋ เพิ่ม</b> แล้วกรอก มีแค่ <b>ชื่อสินค้า</b> ที่บังคับ ช่องอื่นเว้นได้ ระบบตั้ง <b>รหัส</b> ให้อัตโนมัติตามซีรีส์ (ดูหัวข้อ "รหัสสินค้า")</p>
     <ul>
-      <li><b>รูป</b> 📷 ถ่ายรูป หรือ 🖼 เลือกรูป → ลากเลื่อน / ถ่างนิ้วซูม / ⟳ หมุน → "ใช้รูปนี้" ระบบย่อรูปให้เอง</li>
+      <li><b>รูป</b> 📷 ถ่ายรูป หรือ 🖼 เลือกรูป → เปิดมาเห็นรูปทั้งตัว (ส่วนที่ไม่มีภาพเป็นสีขาว) → ลากเลื่อน / ถ่างนิ้วซูมเข้าเพื่อตัด / ⟳ หมุน → "ใช้รูปนี้" ระบบย่อรูปให้เอง</li>
       <li><b>สถานะ</b> มีในคลัง · Wish list (อยากได้) · ขายแล้ว</li>
       <li><b>มูลค่าประเมิน</b> ไม่บังคับ แสดงในการ์ดรายการใต้ราคา และในหน้ารายละเอียด</li>
       <li><b>กล่อง</b> มีกล่อง / ไม่มีกล่อง · <b>สภาพ</b> กล่องซีล (ใหม่ ยังไม่แกะ ขายเป็นของใหม่ได้) / แกะโชว์ (ซื้อใหม่แต่แกะแล้ว) / มือสอง (กดซ้ำ = ไม่ระบุ) · ของที่เคยตั้งเป็น "มือหนึ่ง" แสดงเป็น "แกะโชว์" ชิ้นไหนยังไม่แกะให้แก้เป็น กล่องซีล</li>
@@ -2193,6 +2198,7 @@ const HELP = [
     </ul>`],
 ];
 const CHANGELOG = [
+  ["6.7", "ครอปรูป: เปิดมาเห็นรูปทั้งตัว ส่วนที่ไม่มีภาพเป็นสีขาว · ซูมออกได้ถึงเต็มรูป ซูมเข้าเพื่อตัดได้เหมือนเดิม"],
   ["6.6", "มุมมองแบบแถว: ป้ายสถานะย้ายจากบนรูปไปเรียงเหนือรหัส รูปโล่ง (แบบตารางเหมือนเดิม)"],
   ["6.5", "หน้าแรก: ปุ่มตัวกรองอยู่ซ้ายสุด (บอกจำนวนตัวกรองที่ใช้อยู่) · แถวสถานะมีขอบจาง + › บอกว่าเลื่อนได้ · หน้าต่างตัวกรองตัวเล็กลง"],
   ["6.4", "ตั้งค่า → หมวดหมู่ ประเภท ยี่ห้อ ใช้ป้ายแบบย่อขนาดเดียวกับซีรีส์ (เฉพาะหน้าตั้งค่า)"],
