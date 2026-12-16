@@ -9,7 +9,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const APP_VERSION = "5.1";
+const APP_VERSION = "5.2";
 const EDITORS = ["rerk.th@gmail.com", "sasiporn.yanil@gmail.com"];
 const CHUNK_SIZE = 1500;
 const STATUS = { owned: "มีในคลัง", wish: "Wish list", sold: "ขายแล้ว" };
@@ -720,6 +720,8 @@ async function renderForm(id) {
 
       <div class="row">
         <div><label>กล่อง</label><div class="seg" id="segBox">${Object.entries(BOX).map(([k, t]) => `<button type="button" data-v="${k}" class="pk ${it.box === k ? "on" : ""}">${t}</button>`).join("")}</div></div>
+      </div>
+      <div class="row">
         <div><label>สภาพ</label><div class="seg" id="segHand">${Object.entries(HAND).map(([k, t]) => `<button type="button" data-v="${k}" class="pk ${it.hand === k ? "on" : ""}">${t}</button>`).join("")}</div></div>
       </div>
       <div class="muted small" style="margin-top:4px">กดซ้ำเพื่อยกเลิกการเลือก (ไม่ระบุ)</div>
@@ -1088,7 +1090,7 @@ async function cropper(file, outSize = 600) {
 
 // ---------- settings ----------
 // settings sections: icon, colour — each list gets its own colour so you always know which group you're in
-const SEC = { places: ["🗄", "ที่เก็บ", "#0f766e"], series: ["🎬", "ซีรีส์", "#7c3aed"], categories: ["🗂", "หมวดหมู่", "#2563eb"], lines: ["🏷", "ประเภท", "#16a34a"], brands: ["🏭", "ยี่ห้อ", "#ea580c"] };
+const SEC = { places: ["🗄", "ที่เก็บ", "#5fae9c"], series: ["🎬", "ซีรีส์", "#9b8ad8"], categories: ["🗂", "หมวดหมู่", "#7aa6de"], lines: ["🏷", "ประเภท", "#7cbf8e"], brands: ["🏭", "ยี่ห้อ", "#e3a27a"] };
 function setupSections() {
   const secs = [...view().querySelectorAll(".sec")]; if (!secs.length) return;
   const tb = document.querySelector(".topbar"), top = tb ? tb.offsetHeight : 0;
@@ -2037,6 +2039,7 @@ setInterval(checkUpdate, 30 * 60 * 1000);
 // =================== help ===================
 const HELP = [
   ["🚀 เริ่มต้นใช้งาน", `
+    <p><b>สีในแอป</b> ปุ่มกด = พื้นม่วงพาสเทลมีเงา (ปุ่มหลักสีเข้มกว่า ปุ่มลบสีชมพู) · ช่องกรอก = พื้นขาวขอบเส้น แตะแล้วขอบเรือง · ตัวเลือกที่เลือกอยู่ = พื้นสีม่วง</p>
     <p><b>เลขเวอร์ชัน</b> ดูได้หลังชื่อแอปบนหัวแอป เช่น ToyDex (v4.9) และใต้ปุ่มในหน้าล็อกอิน</p>
     <p><b>ล็อกอิน</b> กด "ล็อกอินด้วย Google" ใช้ได้เฉพาะ 2 อีเมลที่ตั้งไว้ (rerk.th@gmail.com และ sasiporn.yanil@gmail.com) อีเมลอื่นเข้าไม่ได้ · มุมขวาบนแสดงชื่อเล่นของคนที่ล็อกอิน (👤 ฤกษ์ / 👤 โอ๊ต) และประวัติแต่ละชิ้นก็บอกชื่อเล่นว่าใครทำ</p>
     <p><b>ติดตั้งเป็นแอป</b> เปิดเว็บใน Chrome → เมนู ⋮ → <i>เพิ่มลงในหน้าจอหลัก</i> / iPhone: Safari → ปุ่มแชร์ → <i>เพิ่มไปยังหน้าจอโฮม</i></p>
@@ -2167,6 +2170,7 @@ const HELP = [
     </ul>`],
 ];
 const CHANGELOG = [
+  ["5.2", "ธีมพาสเทลทั้งแอป: ปุ่มกดมีสีพื้นและเงา ช่องกรอกพื้นขาวขอบชัด ปุ่มตัวเลือกเลือกแล้วเป็นสีพาสเทล · สภาพย้ายไปบรรทัดของตัวเองในฟอร์ม"],
   ["5.1", "สภาพมี 3 แบบ: กล่องซีล · แกะโชว์ · มือสอง (ของที่เคยเป็น มือหนึ่ง แสดงเป็น แกะโชว์)"],
   ["5.0", "หน้าตั้งค่าใช้ง่ายขึ้น: ที่เก็บ/ซีรีส์/หมวดหมู่/ประเภท/ยี่ห้อ มีสีและไอคอนของตัวเอง · พับ/กางทีละกลุ่ม · หัวกลุ่มค้างบนจอ · ปุ่มทางลัดบนสุด"],
   ["4.9", "แสดงเลขเวอร์ชันที่หน้าล็อกอิน และหลังชื่อแอปบนหัวแอป เช่น ToyDex (v4.9)"],
