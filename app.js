@@ -9,7 +9,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const APP_VERSION = "6.8";
+const APP_VERSION = "6.9";
 const EDITORS = ["rerk.th@gmail.com", "sasiporn.yanil@gmail.com"];
 const CHUNK_SIZE = 1500;
 const STATUS = { owned: "มีในคลัง", wish: "Wish list", sold: "ขายแล้ว" };
@@ -217,7 +217,7 @@ function renderList(keepScroll) {
     ${f.pl ? `<div class="banner"><span>${f.pl === "-" ? "📍 ยังไม่ระบุที่เก็บ" : esc(placeLabel(f.pl, f.ps))}</span>${f.pl !== "-" ? `<a class="btn" style="flex:none;padding:6px 10px" href="#/p/${f.pl}">เปิดหน้าที่เก็บ</a>` : ""}<button class="btn" style="flex:none;padding:6px 10px" id="clrLoc">ล้าง</button></div>` : ""}
     <div id="seriesBox"></div>
     <div class="stats" id="stats"></div>
-    <div class="viewtg"><button type="button" id="toQ" style="margin-right:auto">🏷 เข้าคิวพิมพ์</button><button type="button" data-view="rows" class="${S.view === "rows" ? "on" : ""}">☰ แถว</button><button type="button" data-view="grid" class="${S.view !== "rows" ? "on" : ""}">▦ ตาราง</button></div>
+    <div class="viewtg"><button type="button" id="toQ" class="hidden"></button><span style="margin-right:auto"></span><button type="button" data-view="rows" class="${S.view === "rows" ? "on" : ""}">☰ แถว</button><button type="button" data-view="grid" class="${S.view !== "rows" ? "on" : ""}">▦ ตาราง</button></div>
     <div class="grid ${S.view === "rows" ? "rows" : ""}" id="grid"></div>`;
   $("#q").oninput = (e) => { f.q = e.target.value; drawGrid(); };
   view().querySelectorAll("[data-st]").forEach((b) => (b.onclick = () => { f.status = b.dataset.st; renderList(); }));
@@ -342,6 +342,8 @@ function boxTileHtml(s) {
 function drawGrid() {
   const arr = filtered();
   const f = S.f;
+  { const b = $("#toQ"); if (b) { const on = (f.q || "").trim() || ["ser", "cat", "ln", "br", "pl", "bx", "hd"].some((k) => f[k]);
+    b.classList.toggle("hidden", !on || !arr.length); b.textContent = `🏷 ส่ง ${arr.length} ชิ้นไปหน้าฉลาก`; } }
   // series checklist
   const sb = $("#seriesBox");
   if (f.ser) {
@@ -1834,7 +1836,7 @@ function renderLabels() {
           <h3 style="margin-top:0">คิวพิมพ์${isBoxMode() ? "ฉลากกล่อง" : ""} (${list.length})</h3>
           <input id="lq" type="search" placeholder="🔍 ค้นหารหัส/ชื่อ เพื่อเพิ่มเข้าคิว" value="${esc(L.q)}">
           <div id="hits">${searchHits().map((s) => `<div class="pick qhit" data-add="${s.id}"><span class="t"><div><b>${esc(s.c)}${isBoxMode() ? "-B" : ""}</b> ${esc(s.n)}</div><div class="muted small">${s[pf()] ? "เคยพิมพ์แล้ว " + pdate(s[pf()]) : "ยังไม่เคยพิมพ์"}</div></span><button type="button" class="btn" style="flex:none">＋ เพิ่ม</button></div>`).join("") || (L.q.trim() ? `<div class="muted small" style="padding:6px 0">ไม่พบ หรืออยู่ในคิวแล้ว</div>` : "")}</div>
-          <div class="muted small" style="margin-top:6px">เพิ่มได้จากหน้าของเล่น (🏷 พิมพ์ฉลาก) · หน้ารายการ (🏷 เข้าคิวพิมพ์) · หน้าที่เก็บ (🏷 ฉลากของในนี้)</div>` : `<div class="muted small">ฉลากติดที่ตู้ กล่องโชว์ ลัง หรือจุดวาง สแกนแล้วเห็นของทั้งหมดในที่นั้น</div>`}
+          <div class="muted small" style="margin-top:6px">เพิ่มได้จากหน้าของเล่น (🏷 พิมพ์ฉลาก) · หน้ารายการ (กรองแล้วกด 🏷 ส่ง N ชิ้นไปหน้าฉลาก) · หน้าที่เก็บ (🏷 ฉลากของในนี้)</div>` : `<div class="muted small">ฉลากติดที่ตู้ กล่องโชว์ ลัง หรือจุดวาง สแกนแล้วเห็นของทั้งหมดในที่นั้น</div>`}
         <div class="row" style="margin:10px 0 4px"><span class="small muted">${L.mode !== "place" ? `ในคิว ${list.length} ชิ้น` : `${list.length} ที่ · เลือก ${L.sel.size}`}</span>
           ${L.mode === "place" ? `<button class="btn" style="flex:none" id="selAll">เลือกทั้งหมด</button>` : ""}
           <button class="btn" style="flex:none" id="selNone">${L.mode !== "place" ? "ล้างคิว" : "ล้าง"}</button></div>
@@ -2169,7 +2171,7 @@ const HELP = [
       <li>พิมพ์เสร็จกด <b>✅ บันทึกว่าพิมพ์แล้ว</b></li>
     </ol>
     <p class="muted">ในแอปเครื่องพิมพ์ให้พิมพ์จาก "รูปภาพ" และตั้งขนาดฉลากให้ตรงกับที่เลือก ไม่ต้องย่อ/ขยายรูป</p>
-    <p><b>คิวพิมพ์ (ตั้งแต่ v6.2)</b> หน้าฉลากเริ่มว่าง เลือกเองว่าจะพิมพ์อะไร · เพิ่มเข้าคิวได้จาก: ค้นหาในหน้าฉลาก · ปุ่ม 🏷 พิมพ์ฉลาก ในหน้าของเล่น · ปุ่ม 🏷 เข้าคิวพิมพ์ ในหน้ารายการ (เอาทุกชิ้นที่กรองอยู่) · ปุ่ม 🏷 ฉลากของในนี้ ในหน้าที่เก็บ · กด ✕ เอาออก · พิมพ์เสร็จระบบบันทึก "พิมพ์แล้ว" และเอาออกจากคิวเอง · คิวเก็บในมือถือแต่ละเครื่อง</p>
+    <p><b>คิวพิมพ์ (ตั้งแต่ v6.2)</b> หน้าฉลากเริ่มว่าง เลือกเองว่าจะพิมพ์อะไร · เพิ่มเข้าคิวได้จาก: ค้นหาในหน้าฉลาก · ปุ่ม 🏷 พิมพ์ฉลาก ในหน้าของเล่น · ปุ่ม 🏷 เข้าคิวพิมพ์ ในหน้ารายการ: ใช้ตัวกรองหรือค้นหาจนได้ของที่ต้องการ แล้วกด "🏷 ส่ง N ชิ้นไปหน้าฉลาก" (ปุ่มขึ้นเฉพาะตอนกรองอยู่ เลือกแค่สถานะไม่ขึ้น) · ปุ่ม 🏷 ฉลากของในนี้ ในหน้าที่เก็บ · กด ✕ เอาออก · พิมพ์เสร็จระบบบันทึก "พิมพ์แล้ว" และเอาออกจากคิวเอง · คิวเก็บในมือถือแต่ละเครื่อง</p>
     <p><b>สถานะพิมพ์แล้ว</b> ดูได้ในหน้าของเล่น (พร้อมวันที่) · ป้าย "🏷 เคยพิมพ์แล้ว" ในคิว · ป้าย "🏷 พิมพ์แล้ว" บนการ์ดหน้ารายการ</p>`],
   ["🖨 เครื่องพิมพ์ Niimbot D11", `
     <p>พิมพ์ตรงจากแอปผ่านบลูทูธ ใช้ได้กับ <b>Chrome บน Android</b> (iPhone/Safari ไม่รองรับ ให้ใช้ทางสำรอง)</p>
@@ -2200,6 +2202,7 @@ const HELP = [
     </ul>`],
 ];
 const CHANGELOG = [
+  ["6.9", "หน้าแรก: ปุ่มเดิม \"เข้าคิวพิมพ์\" เปลี่ยนเป็น \"🏷 ส่ง N ชิ้นไปหน้าฉลาก\" ขึ้นเฉพาะตอนใช้ตัวกรองหรือค้นหา (เลือกแค่สถานะไม่ขึ้น)"],
   ["6.8", "หน้าแรก: ปุ่ม ✕ ล้างตัวกรอง (ข้างปุ่มตัวกรอง และท้ายหน้าต่างตัวกรอง) ล้างทุกช่องในครั้งเดียว · ตัวเลขบนปุ่มตัวกรองอัปเดตทันที"],
   ["6.7", "ครอปรูป: เปิดมาเห็นรูปทั้งตัว ส่วนที่ไม่มีภาพเป็นสีขาว · ซูมออกได้ถึงเต็มรูป ซูมเข้าเพื่อตัดได้เหมือนเดิม"],
   ["6.6", "มุมมองแบบแถว: ป้ายสถานะย้ายจากบนรูปไปเรียงเหนือรหัส รูปโล่ง (แบบตารางเหมือนเดิม)"],
