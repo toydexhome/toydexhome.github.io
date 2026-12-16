@@ -357,3 +357,13 @@ input[type=checkbox]:focus,input[type=radio]:focus{box-shadow:none}
 .grid.rows .tile .tags{bottom:14px;right:auto;left:14px}
 .tile .tags{top:28px;bottom:auto;left:6px;right:auto;justify-content:flex-start}
 .grid.rows .tile .tags{top:auto;bottom:14px;left:14px}
+/* ===== v6.0: main purple one step darker, white text on it ===== */
+:root{--g:#7C74E6;--pri:#7C74E6}
+.topbar,.updbar{background:#7C74E6;color:#fff}
+.brand,.topbar .brandname,.topbar .tagline,.brandver{color:#fff}
+.topright .who,.helpbtn{background:rgba(255,255,255,.22);color:#fff}
+.btn.pri,.seg button.on,.seg button.pk.on,.seg button.on.owned,.seg button.on.wish,.seg button.on.sold,
+.chip.on,.viewtg button.on,.secnav button.on{background:#7C74E6;color:#fff}
+.bottomnav a.add span{background:#7C74E6;color:#fff}
+.prog i{background:#7C74E6}
+input:focus,select:focus,textarea:focus{box-shadow:inset 0 0 0 2px #7C74E6}
