@@ -9,7 +9,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const APP_VERSION = "6.4";
+const APP_VERSION = "6.5";
 const EDITORS = ["rerk.th@gmail.com", "sasiporn.yanil@gmail.com"];
 const CHUNK_SIZE = 1500;
 const STATUS = { owned: "มีในคลัง", wish: "Wish list", sold: "ขายแล้ว" };
@@ -189,13 +189,16 @@ function renderList(keepScroll) {
   const f = S.f;
   const counts = { all: S.items.size, owned: 0, wish: 0, sold: 0 };
   S.items.forEach((s) => counts[s.st]++);
+  const nf = ["ser", "cat", "ln", "br", "pl", "bx", "hd"].filter((k) => f[k]).length;
   const y = window.scrollY;
   view().innerHTML = `
     <div class="search">
       <input id="q" type="search" placeholder="🔍 ค้นหา รหัส ชื่อ ยี่ห้อ ซีรีส์…" value="${esc(f.q)}">
-      <div class="chips">
-        ${["all", "owned", "wish", "sold"].map((k) => `<button class="chip ${f.status === k ? "on" : ""}" data-st="${k}">${k === "all" ? "ทั้งหมด" : STATUS[k]} ${counts[k]}</button>`).join("")}
-        <button class="chip" id="more">ตัวกรอง ▾</button>
+      <div class="strow">
+        <button class="chip fbtn ${nf ? "on" : ""}" id="more">ตัวกรอง${nf ? " " + nf : ""} ▾</button>
+        <div class="chipscroll"><div class="chips" id="stChips">
+          ${["all", "owned", "wish", "sold"].map((k) => `<button class="chip ${f.status === k ? "on" : ""}" data-st="${k}">${k === "all" ? "ทั้งหมด" : STATUS[k]} ${counts[k]}</button>`).join("")}
+        </div><span class="morehint">›</span></div>
       </div>
       <div class="filters ${S._showF ? "" : "hidden"}" id="filters">
         ${opts("ser", f.ser, "ซีรีส์")}${opts("cat", f.cat, "หมวด")}
@@ -221,6 +224,9 @@ function renderList(keepScroll) {
   view().querySelectorAll("[data-view]").forEach((b) => (b.onclick = () => { S.view = b.dataset.view; lsSet("toydex.view", S.view); renderList(true); }));
   $("#clrLoc") && ($("#clrLoc").onclick = () => { f.pl = f.ps = ""; renderList(); });
   $("#more").onclick = () => { S._showF = !S._showF; $("#filters").classList.toggle("hidden"); };
+  { const sc = $("#stChips"), box = sc.parentElement;
+    const upd = () => { const more = sc.scrollWidth - sc.clientWidth - sc.scrollLeft > 4; box.classList.toggle("fadeR", more); box.classList.toggle("fadeL", sc.scrollLeft > 4); };
+    sc.addEventListener("scroll", upd, { passive: true }); requestAnimationFrame(upd); }
   view().querySelectorAll("select[data-f]").forEach((s) => (s.onchange = () => { f[s.dataset.f] = s.value; if (s.dataset.f === "pl") { f.ps = ""; renderList(); } else if (s.dataset.f === "ser") { f.cat = f.ln = ""; renderList(); } else if (s.dataset.f === "cat") { f.ln = ""; renderList(); } else drawGrid(); }));
   drawGrid();
   if (keepScroll) window.scrollTo(0, y);
@@ -2103,7 +2109,7 @@ const HELP = [
   ["🔍 ค้นหา กรอง และป้ายบนรูป", `
     <p><b>ช่องค้นหา</b> ค้นจากรหัส ชื่อ ยี่ห้อ ซีรีส์ หมวดหมู่ เลขรุ่น และปี</p>
     <p><b>ปุ่มสถานะ</b> ทั้งหมด / มีในคลัง / Wish list / ขายแล้ว (ตัวเลข = จำนวน)</p>
-    <p><b>ตัวกรอง ▾</b> หมวด · ซีรีส์ · ยี่ห้อ · ที่เก็บ · ชั้น · กล่อง · สภาพ · เรียงลำดับ</p>
+    <p><b>ตัวกรอง ▾</b> (ปุ่มซ้ายสุดของแถวสถานะ ถ้ามีตัวกรองค้างอยู่จะขึ้นตัวเลข เช่น ตัวกรอง 2 · แถวปุ่มสถานะเลื่อนซ้ายขวาได้ ดูจากขอบจางและ ›) หมวด · ซีรีส์ · ยี่ห้อ · ที่เก็บ · ชั้น · กล่อง · สภาพ · เรียงลำดับ</p>
     <p>เลือก <b>ซีรีส์</b> แล้วมีกล่องสรุป: มีแล้วกี่ตัว · Wish list · ขายแล้ว · มูลค่าในคลัง</p>
     <p><b>รูปกล่องอ้างอิง</b> ของที่เลือก "ไม่มีกล่อง" ยังใส่รูปกล่องได้ (เช่น ทิ้งกล่องไปแล้ว หรือหารูปจากเน็ต) แสดงเป็น "📦 รูปกล่อง (อ้างอิง)" ในหน้าของเล่น ไม่มี QR และที่เก็บกล่อง · ถ้าภายหลังได้กล่องมา เปลี่ยนเป็น "มีกล่อง" รูปเดิมยังอยู่</p>
     <p><b>ป้ายบนรูป</b> ×3 = มี 3 ชิ้น (รหัสเดียวกัน) · 📦 = กล่องอยู่ด้วยกัน · 📦↗ = กล่องแยกเก็บ · ไม่มีกล่อง · มือ1 / มือ2</p>`],
@@ -2185,6 +2191,7 @@ const HELP = [
     </ul>`],
 ];
 const CHANGELOG = [
+  ["6.5", "หน้าแรก: ปุ่มตัวกรองอยู่ซ้ายสุด (บอกจำนวนตัวกรองที่ใช้อยู่) · แถวสถานะมีขอบจาง + › บอกว่าเลื่อนได้ · หน้าต่างตัวกรองตัวเล็กลง"],
   ["6.4", "ตั้งค่า → หมวดหมู่ ประเภท ยี่ห้อ ใช้ป้ายแบบย่อขนาดเดียวกับซีรีส์ (เฉพาะหน้าตั้งค่า)"],
   ["6.3", "ตั้งค่า → ซีรีส์: แสดงแบบย่อ ตัวเล็ก หลายตัวต่อบรรทัด (ข้อยกเว้นกฎขนาด)"],
   ["6.2", "หน้าฉลากเป็นคิวพิมพ์ที่ผู้ใช้เลือกเอง (เริ่มว่าง เก็บแยกต่อมือถือ) · สถานะพิมพ์แล้วพร้อมวันที่ · ปุ่มตัวเลือกขนาดคงที่ไม่ขยับตอนเลือก · ปุ่มชนิดที่เก็บไม่มีรูป"],

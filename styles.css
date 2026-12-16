@@ -392,3 +392,17 @@ input:focus,select:focus,textarea:focus{box-shadow:inset 0 0 0 2px #7C74E6}
 .sec[data-sec="categories"] .chip,.sec[data-sec="lines"] .chip,.sec[data-sec="brands"] .chip{min-height:0;padding:3px 4px 3px 10px;font-size:13px;margin:2px;gap:4px}
 .sec[data-sec="categories"] .chip button,.sec[data-sec="lines"] .chip button,.sec[data-sec="brands"] .chip button,
 .sec[data-sec="categories"] .chip .x,.sec[data-sec="lines"] .chip .x,.sec[data-sec="brands"] .chip .x{min-height:0;padding:0 4px;font-size:13px}
+/* v6.5: status row — filter button pinned left, scrolling chips with fade + › hint */
+.strow{display:flex;align-items:center;gap:6px;padding:6px 0}
+.strow .fbtn{flex:none}
+.chipscroll{position:relative;flex:1;min-width:0}
+.chipscroll .chips{padding:0;gap:6px}
+.chipscroll::before,.chipscroll::after{content:"";position:absolute;top:0;bottom:0;width:28px;pointer-events:none;opacity:0;transition:opacity .2s;z-index:1}
+.chipscroll::before{left:0;background:linear-gradient(90deg,var(--bg),transparent)}
+.chipscroll::after{right:0;background:linear-gradient(270deg,var(--bg),transparent)}
+.chipscroll.fadeL::before,.chipscroll.fadeR::after{opacity:1}
+.morehint{position:absolute;right:2px;top:50%;transform:translateY(-50%);z-index:2;font-size:18px;color:var(--muted);opacity:0;pointer-events:none;transition:opacity .2s}
+.chipscroll.fadeR .morehint{opacity:.7}
+/* compact filter panel (same size as settings series chips) */
+.filters{gap:4px}
+.filters select{min-height:32px;height:32px;padding:4px 26px 4px 10px;font-size:13px;background-position:calc(100% - 14px) 50%,calc(100% - 9px) 50%}
