@@ -299,3 +299,28 @@ label,.tile .name,.who,.caminfo{font-size:14px}
 .topbar .tagline{font-size:11px}
 @media (max-width:340px){.topbar .tagline{font-size:9.5px}}
 .photo-pick{background:var(--panel);color:var(--muted);border-radius:var(--r)}
+
+/* ===== v5.8: purple primary back, system font, 5 sizes (18/15/14/13/12), 2 control heights (40/36) ===== */
+:root{--g:#4F46E5;--g-d:#4338CA;--g-soft:#E8E6FC;--pri:#4F46E5}
+html,body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Thai",sans-serif}
+.topbar{background:#4F46E5}
+.btn.pri,.seg button.on,.seg button.pk.on,.seg button.on.owned,.seg button.on.wish,.seg button.on.sold{box-shadow:0 2px 4px rgba(79,70,229,.28)}
+.bottomnav a.add span{box-shadow:0 4px 10px rgba(79,70,229,.35);width:48px;height:48px;margin-top:-18px;font-size:26px}
+.btn.accent{background:#fff;color:var(--ink)}
+input:focus,select:focus,textarea:focus{box-shadow:inset 0 0 0 2px var(--g)}
+/* control heights */
+.btn,input,select{min-height:40px}
+.btn{padding:8px 16px}
+input,select{padding:8px 12px}
+.filters select,.pdate select{min-height:40px;padding:8px 30px 8px 12px}
+.seg button,.chip,.viewtg button,.secnav button{min-height:36px;padding:6px 12px}
+.seg button{min-width:72px}
+/* type scale 18 / 15 / 14 / 13 / 12 */
+h2{font-size:18px}
+h3,.sec .sech,.helpbody h3{font-size:15px}
+.btn,input,select,textarea,.filters select,.pdate select,.updbar{font-size:15px}
+body,.kv,.helpbody,.timeline li,.banner,.codeprev,.prst,.toast,.prwarn,.chip,.seg button,.secnav button,.viewtg button,.tile .name{font-size:14px}
+label,.small,.muted.small,.stats,.tile .sub,.caminfo,.who,.prchips span{font-size:13px}
+.tile .code,.badge,.tag,.bottomnav a,.brandver{font-size:12px}
+.topbar .tagline{font-size:11px}
+@media (max-width:340px){.topbar .tagline{font-size:9.5px}}

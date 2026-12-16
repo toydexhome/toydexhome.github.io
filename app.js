@@ -9,7 +9,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const APP_VERSION = "5.7";
+const APP_VERSION = "5.8";
 const EDITORS = ["rerk.th@gmail.com", "sasiporn.yanil@gmail.com"];
 const CHUNK_SIZE = 1500;
 const STATUS = { owned: "มีในคลัง", wish: "Wish list", sold: "ขายแล้ว" };
@@ -737,7 +737,7 @@ async function renderForm(id) {
           <label class="btn" style="margin:0">📷 ถ่ายรูปกล่อง<input type="file" accept="image/*" capture="environment" id="bcam" hidden></label>
           <label class="btn" style="margin:0">🖼 เลือกรูป<input type="file" accept="image/*" id="bgal" hidden></label>
         </div>
-        <label id="boxWithRow" style="display:flex;align-items:center;gap:8px;color:var(--ink);font-size:16px;margin-top:12px">
+        <label id="boxWithRow" style="display:flex;align-items:center;gap:8px;color:var(--ink);font-size:14px;margin-top:12px">
           <input type="checkbox" id="boxWith" style="width:22px;height:22px" ${it.boxWith === false ? "" : "checked"}> กล่องอยู่คู่กับตัวสินค้า</label>
         <div id="boxLocBox">
           <label>กล่องเก็บที่</label>
@@ -2047,7 +2047,7 @@ setInterval(checkUpdate, 30 * 60 * 1000);
 // =================== help ===================
 const HELP = [
   ["🚀 เริ่มต้นใช้งาน", `
-    <p><b>หน้าตาแอป</b> โทนเขียวเข้ม + ครีม ฟอนต์ Prompt · ปุ่มหลัก = เขียวทึบ · ปุ่มรอง = ขาว · ปุ่มสแกน = ส้ม · ตัวเลือกในกลุ่มเดียวกันกว้างเท่ากัน ตัวที่เลือกเป็นเขียวเข้มมี ✓ · ช่องกรอก = เม็ดขาวบนแผงครีม · ฟอร์มแบ่งเป็นแผงตามเรื่อง</p>
+    <p><b>หน้าตาแอป</b> หัวแอปและปุ่มหลักสีม่วงเข้ม พื้นครีม · ตัวหนังสือ 5 ขนาด (18/15/14/13/12) · ปุ่มสูง 40 ตัวเลือกสูง 36 · ปุ่มรอง = ขาว · ตัวเลือกในกลุ่มเดียวกันกว้างเท่ากัน ตัวที่เลือกเป็นม่วงเข้มมี ✓ · ช่องกรอก = เม็ดขาวบนแผงครีม</p>
     <p><b>หน้ารายการ</b> ปุ่ม ☰ แถว / ▦ ตาราง ใต้ช่องค้นหา เลือกแบบที่ชอบ แอปจำไว้</p>
     <p><b>เลขเวอร์ชัน</b> ดูได้หลังชื่อแอปบนหัวแอป เช่น ToyDex (v4.9) และใต้ปุ่มในหน้าล็อกอิน</p>
     <p><b>ล็อกอิน</b> กด "ล็อกอินด้วย Google" ใช้ได้เฉพาะ 2 อีเมลที่ตั้งไว้ (rerk.th@gmail.com และ sasiporn.yanil@gmail.com) อีเมลอื่นเข้าไม่ได้ · มุมขวาบนแสดงชื่อเล่นของคนที่ล็อกอิน (👤 ฤกษ์ / 👤 โอ๊ต) และประวัติแต่ละชิ้นก็บอกชื่อเล่นว่าใครทำ</p>
@@ -2179,6 +2179,7 @@ const HELP = [
     </ul>`],
 ];
 const CHANGELOG = [
+  ["5.8", "หัวแอปและปุ่มหลักกลับเป็นม่วงเข้ม · ฟอนต์เดิมของเครื่อง 5 ขนาด (18/15/14/13/12) · ปุ่มเหลือ 2 ขนาด (40/36) · ตัดสีส้ม"],
   ["5.7", "หน้าตาใหม่ตามแอปต้นแบบ: เขียวเข้ม + ครีม + ส้มเน้น · ฟอร์มจัดเป็นแผง ช่องกรอกเม็ดขาว · ตัวเลือกกว้างเท่ากัน เลือกแล้วเขียวเข้ม ✓ · หน้ารายการสลับ แถว/ตาราง · ฟอนต์ Prompt"],
   ["5.6", "ข้อความ สร้างด้วยความรักภรรยา ใต้ชื่อแอปกลับเป็นตัวเล็กเหมือนเดิม (ยกเว้นจากกฎขนาดตัวหนังสือ)"],
   ["5.5", "หัวแอปกลับเป็นสีน้ำเงินม่วงเข้มเดิม · ตัวหนังสือทั้งแอปเหลือ 5 ขนาด (20/17/16/14/13) เท่ากันทุกหน้า"],
