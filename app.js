@@ -9,7 +9,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const APP_VERSION = "5.6";
+const APP_VERSION = "5.7";
 const EDITORS = ["rerk.th@gmail.com", "sasiporn.yanil@gmail.com"];
 const CHUNK_SIZE = 1500;
 const STATUS = { owned: "มีในคลัง", wish: "Wish list", sold: "ขายแล้ว" };
@@ -37,7 +37,7 @@ const S = {
   lists: { categories: [], types: [], lines: [], brands: [], series: [], seriesTotal: {}, prefix: "OT", places: {}, placeNext: {} },
   items: new Map(),           // id -> summary
   ready: false,
-  f: { q: "", status: "all", cat: "", br: "", ser: "", ln: "", pl: "", ps: "", bx: "", hd: "", sort: "new" },
+  view: (() => { try { return JSON.parse(localStorage.getItem("toydex.view")) || "grid"; } catch { return "grid"; } })(), f: { q: "", status: "all", cat: "", br: "", ser: "", ln: "", pl: "", ps: "", bx: "", hd: "", sort: "new" },
   unsub: [],
 };
 const thumbCache = new Map(); // id -> {v, d}
@@ -213,9 +213,11 @@ function renderList(keepScroll) {
     ${f.pl ? `<div class="banner"><span>${f.pl === "-" ? "📍 ยังไม่ระบุที่เก็บ" : esc(placeLabel(f.pl, f.ps))}</span>${f.pl !== "-" ? `<a class="btn" style="flex:none;padding:6px 10px" href="#/p/${f.pl}">เปิดหน้าที่เก็บ</a>` : ""}<button class="btn" style="flex:none;padding:6px 10px" id="clrLoc">ล้าง</button></div>` : ""}
     <div id="seriesBox"></div>
     <div class="stats" id="stats"></div>
-    <div class="grid" id="grid"></div>`;
+    <div class="viewtg"><button type="button" data-view="rows" class="${S.view === "rows" ? "on" : ""}">☰ แถว</button><button type="button" data-view="grid" class="${S.view !== "rows" ? "on" : ""}">▦ ตาราง</button></div>
+    <div class="grid ${S.view === "rows" ? "rows" : ""}" id="grid"></div>`;
   $("#q").oninput = (e) => { f.q = e.target.value; drawGrid(); };
   view().querySelectorAll("[data-st]").forEach((b) => (b.onclick = () => { f.status = b.dataset.st; renderList(); }));
+  view().querySelectorAll("[data-view]").forEach((b) => (b.onclick = () => { S.view = b.dataset.view; lsSet("toydex.view", S.view); renderList(true); }));
   $("#clrLoc") && ($("#clrLoc").onclick = () => { f.pl = f.ps = ""; renderList(); });
   $("#more").onclick = () => { S._showF = !S._showF; $("#filters").classList.toggle("hidden"); };
   view().querySelectorAll("select[data-f]").forEach((s) => (s.onchange = () => { f[s.dataset.f] = s.value; if (s.dataset.f === "pl") { f.ps = ""; renderList(); } else if (s.dataset.f === "ser") { f.cat = f.ln = ""; renderList(); } else if (s.dataset.f === "cat") { f.ln = ""; renderList(); } else drawGrid(); }));
@@ -392,7 +394,7 @@ function ppInner(prefix) {
     <select data-pp="sel"><option value="">— ยังไม่ระบุ —</option>${placeCodes().map((c) => `<option value="${c}" ${c === st.code ? "selected" : ""}>${esc(placeOptLabel(c))}</option>`).join("")}</select>
     ${p && p.sh > 0 ? `<div class="seg" style="margin-top:6px;flex-wrap:wrap">${Array.from({ length: p.sh }, (_, i) => `<button type="button" class="pk ${+st.shelf === i + 1 ? "on" : ""}" data-pp="shelf" data-n="${i + 1}">ชั้น ${i + 1}</button>`).join("")}</div>` : ""}
     <div class="row" style="margin-top:6px">
-      <button type="button" class="btn" data-pp="scan">📷 สแกน</button>
+      <button type="button" class="btn accent" data-pp="scan">📷 สแกน</button>
       <button type="button" class="btn" data-pp="new">＋ ใหม่</button>
     </div>
     <div data-pp="cam" style="margin-top:6px"></div>
@@ -713,6 +715,7 @@ async function renderForm(id) {
         <label class="btn" style="margin:0">🖼 เลือกรูป<input type="file" accept="image/*" id="gal" hidden></label>
       </div>
 
+      <div class="panel">
       <label>สถานะ</label>
       <div class="seg" id="seg">
         ${Object.entries(STATUS).map(([k, t]) => `<button type="button" data-s="${k}" class="${k} ${it.status === k ? "on" : ""}">${t}</button>`).join("")}
@@ -725,8 +728,9 @@ async function renderForm(id) {
         <div><label>สภาพ</label><div class="seg" id="segHand">${Object.entries(HAND).map(([k, t]) => `<button type="button" data-v="${k}" class="pk ${it.hand === k ? "on" : ""}">${t}</button>`).join("")}</div></div>
       </div>
       <div class="muted small" style="margin-top:4px">กดซ้ำเพื่อยกเลิกการเลือก (ไม่ระบุ)</div>
+      </div>
 
-      <div id="boxSec" class="card" style="background:#f5f6fa;margin-top:10px">
+      <div id="boxSec" class="panel">
         <b id="boxSecTitle">📦 ข้อมูลกล่อง</b>
         <div class="photo-pick" id="bpp" style="max-width:180px;margin-top:8px">${boxPhoto ? `<img src="${boxPhoto}">` : "ยังไม่มีรูปกล่อง"}</div>
         <div class="row" style="margin-top:8px">
@@ -741,6 +745,7 @@ async function renderForm(id) {
         </div>
       </div>
 
+      <div class="panel">
       <div class="row">
         <div><label>ซีรีส์</label><input id="series" list="dls" value="${v("series")}" placeholder="เช่น Transformers">${dl("dls", "series")}</div>
         <div><label>หมวดหมู่</label><input id="category" list="dlc" value="${v("category")}" placeholder="เช่น หุ่นยนต์">${dl("dlc", "categories")}</div>
@@ -753,8 +758,9 @@ async function renderForm(id) {
         <div><label>เลขรุ่น</label><input id="model" value="${v("model")}" placeholder="เช่น MP-44" autocapitalize="characters"></div>
       </div>
       <label>ปีที่ออก</label><input id="year" type="number" inputmode="numeric" value="${v("year")}" placeholder="ค.ศ. เช่น 2019">
+      </div>
 
-      <div id="buyBox">
+      <div id="buyBox" class="panel">
         <h3 id="priceTitle">การซื้อ</h3>
         <div class="row">
           <div><label id="priceLabel">ราคาซื้อ (บาท)</label><input id="price" type="number" inputmode="decimal" value="${v("price")}"></div>
@@ -763,19 +769,21 @@ async function renderForm(id) {
         <div class="ownOnly"><label>วันที่ซื้อ <span class="muted">(ใส่แค่ปี หรือปี+เดือนก็ได้)</span></label>${pdateField("buyDate", it.buyDate)}</div>
       </div>
 
-      <div id="soldBox">
+      <div id="soldBox" class="panel">
         <h3>การขาย</h3>
         <label>วันที่ขาย <span class="muted">(ใส่แค่ปี หรือปี+เดือนก็ได้)</span></label>${pdateField("soldDate", it.soldDate)}
         <label>ขายให้ / ช่องทาง</label><input id="soldTo" value="${v("soldTo")}">
       </div>
 
-      <div id="locBox">
+      <div id="locBox" class="panel">
         <h3>ตัวของเล่นเก็บที่</h3>
         ${placePicker("pl", it.place, it.placeShelf)}
       </div>
 
+      <div class="panel">
       <label>มูลค่าประเมิน (บาท) <span class="muted">ไม่บังคับ</span></label><input id="value" type="number" inputmode="decimal" value="${v("value")}">
       <label>หมายเหตุ</label><textarea id="notes">${v("notes")}</textarea>
+      </div>
 
       <button class="btn pri block" id="save" style="margin-top:16px">💾 บันทึก</button>
     </div>`;
@@ -2039,8 +2047,8 @@ setInterval(checkUpdate, 30 * 60 * 1000);
 // =================== help ===================
 const HELP = [
   ["🚀 เริ่มต้นใช้งาน", `
-    <p><b>ตัวหนังสือ</b> ใช้ 5 ขนาดเท่ากันทุกหน้า: ชื่อหน้า · หัวข้อ · เนื้อหา/ช่องกรอก/ปุ่ม · ชื่อช่อง · คำอธิบายเล็ก · หัวแอปเป็นสีน้ำเงินม่วงเข้ม · ยกเว้นข้อความ "สร้างด้วยความรักภรรยา" ใต้ชื่อแอป ใช้ตัวเล็กพิเศษ</p>
-    <p><b>หน้าตาแอป</b> ใช้มาตรฐาน Material Design 3 ชุดสี Baseline · ปุ่มหลัก (เช่น บันทึก) = ม่วงทึบ · ปุ่มรอง = ลาเวนเดอร์อ่อน · ปุ่มลบ/ออก = ชมพูอ่อน · ตัวเลือก (สถานะ กล่อง สภาพ ชั้น) เป็นปุ่มแยกกัน ตัวที่เลือกอยู่มี ✓ · ช่องกรอก = พื้นขาวมีกรอบ แตะแล้วกรอบม่วง</p>
+    <p><b>หน้าตาแอป</b> โทนเขียวเข้ม + ครีม ฟอนต์ Prompt · ปุ่มหลัก = เขียวทึบ · ปุ่มรอง = ขาว · ปุ่มสแกน = ส้ม · ตัวเลือกในกลุ่มเดียวกันกว้างเท่ากัน ตัวที่เลือกเป็นเขียวเข้มมี ✓ · ช่องกรอก = เม็ดขาวบนแผงครีม · ฟอร์มแบ่งเป็นแผงตามเรื่อง</p>
+    <p><b>หน้ารายการ</b> ปุ่ม ☰ แถว / ▦ ตาราง ใต้ช่องค้นหา เลือกแบบที่ชอบ แอปจำไว้</p>
     <p><b>เลขเวอร์ชัน</b> ดูได้หลังชื่อแอปบนหัวแอป เช่น ToyDex (v4.9) และใต้ปุ่มในหน้าล็อกอิน</p>
     <p><b>ล็อกอิน</b> กด "ล็อกอินด้วย Google" ใช้ได้เฉพาะ 2 อีเมลที่ตั้งไว้ (rerk.th@gmail.com และ sasiporn.yanil@gmail.com) อีเมลอื่นเข้าไม่ได้ · มุมขวาบนแสดงชื่อเล่นของคนที่ล็อกอิน (👤 ฤกษ์ / 👤 โอ๊ต) และประวัติแต่ละชิ้นก็บอกชื่อเล่นว่าใครทำ</p>
     <p><b>ติดตั้งเป็นแอป</b> เปิดเว็บใน Chrome → เมนู ⋮ → <i>เพิ่มลงในหน้าจอหลัก</i> / iPhone: Safari → ปุ่มแชร์ → <i>เพิ่มไปยังหน้าจอโฮม</i></p>
@@ -2171,6 +2179,7 @@ const HELP = [
     </ul>`],
 ];
 const CHANGELOG = [
+  ["5.7", "หน้าตาใหม่ตามแอปต้นแบบ: เขียวเข้ม + ครีม + ส้มเน้น · ฟอร์มจัดเป็นแผง ช่องกรอกเม็ดขาว · ตัวเลือกกว้างเท่ากัน เลือกแล้วเขียวเข้ม ✓ · หน้ารายการสลับ แถว/ตาราง · ฟอนต์ Prompt"],
   ["5.6", "ข้อความ สร้างด้วยความรักภรรยา ใต้ชื่อแอปกลับเป็นตัวเล็กเหมือนเดิม (ยกเว้นจากกฎขนาดตัวหนังสือ)"],
   ["5.5", "หัวแอปกลับเป็นสีน้ำเงินม่วงเข้มเดิม · ตัวหนังสือทั้งแอปเหลือ 5 ขนาด (20/17/16/14/13) เท่ากันทุกหน้า"],
   ["5.4", "หน้าตาตามมาตรฐาน Material Design 3 (ชุดสี Baseline): ตัวเลือกเป็นปุ่มแยกกัน เลือกแล้วมี ✓ · ปุ่มหลัก/รอง/ลบ แยกชัด · ช่องกรอกมีกรอบ · ปุ่มกดง่ายขึ้น"],
