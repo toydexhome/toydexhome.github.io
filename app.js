@@ -9,7 +9,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const APP_VERSION = "6.9";
+const APP_VERSION = "7.0";
 const EDITORS = ["rerk.th@gmail.com", "sasiporn.yanil@gmail.com"];
 const CHUNK_SIZE = 1500;
 const STATUS = { owned: "มีในคลัง", wish: "Wish list", sold: "ขายแล้ว" };
@@ -41,6 +41,8 @@ const S = {
   unsub: [],
 };
 const thumbCache = new Map(); // id -> {v, d}
+const V = { tok: null, f: {} }; // viewer mode (share link, read-only)
+function isViewHash() { return /^#\/v\/[^/]+/.test(location.hash || ""); }
 
 // ---------- helpers ----------
 const $ = (s, r = document) => r.querySelector(s);
@@ -58,6 +60,7 @@ const nameOf = (email) => NICK[(email || "").toLowerCase()] || (email || "").spl
 
 // ---------- auth ----------
 onAuthStateChanged(auth, async (u) => {
+  if (isViewHash()) { if (!V.tok) startViewer(); return; }
   S.unsub.forEach((f) => f()); S.unsub = [];
   if (!u) { S.user = null; renderLogin(); return; }
   if (!EDITORS.includes((u.email || "").toLowerCase())) {
@@ -99,6 +102,7 @@ function startSync() {
     S.lists.prefix = d.prefix || "OT";
     S.lists.seriesCodes = d.seriesCodes || {};
     S.lists.places = d.places || {}; S.lists.placeNext = d.placeNext || {};
+    S.lists.shares = d.shares || {};
     if (S.ready && onListOrSettings() && !document.activeElement?.closest?.("#places")) route();
   }, (e) => toast("โหลดรายการตั้งค่าไม่ได้: " + e.code)));
 
@@ -117,6 +121,7 @@ function startSync() {
 const onList = () => { const h = location.hash || "#/"; return h === "#/" || h === "#" || h === ""; };
 const onListOrSettings = () => onList() || (location.hash || "").startsWith("#/settings");
 window.addEventListener("hashchange", () => {
+  if (V.tok) { if (isViewHash()) viewerRoute(); else location.reload(); return; }
   if (S.user && S.ready) route();
   else if (!S.user && (location.hash || "").startsWith("#/help")) renderHelp(true);
 });
@@ -133,7 +138,9 @@ function route() {
   if (p1 === "p" && p2) { on("list"); renderPlace(decodeURIComponent(p2).toUpperCase().split("?")[0]); return; }
   if (p1 === "l" || p1 === "loc") { location.replace("#/"); return; } // old location QR (before v4.0)
   if (p1 === "scan") { on("scan"); renderScan(); return; }
+  if (p1 === "v") { location.reload(); return; }
   if (p1 === "help") { renderHelp(); return; }
+  if (p1 === "share" && p2) { on("settings"); renderShareForm(decodeURIComponent(p2)); return; }
   if (p1 && p1.startsWith("labels")) { on("labels"); renderLabels(); return; }
   if (p1 === "new") { on("new"); renderForm(null); }
   else if (p1 === "item" && p2) { on("list"); renderDetail(p2, h.split("/")[3] === "box"); }
@@ -190,25 +197,25 @@ function renderList(keepScroll) {
   const counts = { all: S.items.size, owned: 0, wish: 0, sold: 0 };
   S.items.forEach((s) => counts[s.st]++);
   const nf = ["ser", "cat", "ln", "br", "pl", "bx", "hd"].filter((k) => f[k]).length;
-  const y = window.scrollY;
-  view().innerHTML = `
+  const y = window.scrollY, vw = !!V.tok, vf = V.f, show = (k) => !vw || vf[k];
+  const stKeys = ["all", "owned", ...(show("wish") ? ["wish"] : []), ...(show("sold") ? ["sold"] : [])];
+  view().innerHTML = `${vw ? `<div class="muted small" style="text-align:center;margin-bottom:6px">👀 คลังของเล่น · ดูอย่างเดียว</div>` : ""}
     <div class="search">
       <input id="q" type="search" placeholder="🔍 ค้นหา รหัส ชื่อ ยี่ห้อ ซีรีส์…" value="${esc(f.q)}">
       <div class="strow">
         <button class="chip fbtn ${nf ? "on" : ""}" id="more">ตัวกรอง${nf ? " " + nf : ""} ▾</button>${nf ? `<button class="chip fbtn clrF" data-clrf aria-label="ล้างตัวกรอง">✕</button>` : ""}
         <div class="chipscroll"><div class="chips" id="stChips">
-          ${["all", "owned", "wish", "sold"].map((k) => `<button class="chip ${f.status === k ? "on" : ""}" data-st="${k}">${k === "all" ? "ทั้งหมด" : STATUS[k]} ${counts[k]}</button>`).join("")}
+          ${stKeys.map((k) => `<button class="chip ${f.status === k ? "on" : ""}" data-st="${k}">${k === "all" ? "ทั้งหมด" : STATUS[k]} ${counts[k]}</button>`).join("")}
         </div><span class="morehint">›</span></div>
       </div>
       <div class="filters ${S._showF ? "" : "hidden"}" id="filters">
-        ${opts("ser", f.ser, "ซีรีส์")}${opts("cat", f.cat, "หมวด")}
-        ${opts("ln", f.ln, "ประเภท")}${opts("br", f.br, "ยี่ห้อ")}
-        <select data-f="pl"><option value="">ที่เก็บ: ทั้งหมด</option><option value="-" ${f.pl === "-" ? "selected" : ""}>ยังไม่ระบุที่เก็บ</option>${placeCodes().map((c) => `<option value="${c}" ${f.pl === c ? "selected" : ""}>${esc(placeIcon(c) + " " + placeName(c))}</option>`).join("")}</select>
+        ${show("cls") ? opts("ser", f.ser, "ซีรีส์") + opts("cat", f.cat, "หมวด") + opts("ln", f.ln, "ประเภท") : ""}${show("br") ? opts("br", f.br, "ยี่ห้อ") : ""}
+        ${vw ? "" : `<select data-f="pl"><option value="">ที่เก็บ: ทั้งหมด</option><option value="-" ${f.pl === "-" ? "selected" : ""}>ยังไม่ระบุที่เก็บ</option>${placeCodes().map((c) => `<option value="${c}" ${f.pl === c ? "selected" : ""}>${esc(placeIcon(c) + " " + placeName(c))}</option>`).join("")}</select>`}
         ${f.pl && (placeOf(f.pl)?.sh || 0) > 0 ? `<select data-f="ps"><option value="">ทุกชั้น</option>${Array.from({ length: placeOf(f.pl).sh }, (_, i) => `<option value="${i + 1}" ${String(f.ps) === String(i + 1) ? "selected" : ""}>ชั้น ${i + 1}</option>`).join("")}</select>` : ""}
-        <select data-f="bx"><option value="">กล่อง: ทั้งหมด</option>${[...Object.entries(BOX), ["none", "ไม่ระบุ"]].map(([v, t]) => `<option value="${v}" ${f.bx === v ? "selected" : ""}>${t}</option>`).join("")}</select>
-        <select data-f="hd"><option value="">สภาพ: ทั้งหมด</option>${[...Object.entries(HAND), ["none", "ไม่ระบุ"]].map(([v, t]) => `<option value="${v}" ${f.hd === v ? "selected" : ""}>${t}</option>`).join("")}</select>
+        ${show("bx") ? `<select data-f="bx"><option value="">กล่อง: ทั้งหมด</option>${[...Object.entries(BOX), ["none", "ไม่ระบุ"]].map(([v, t]) => `<option value="${v}" ${f.bx === v ? "selected" : ""}>${t}</option>`).join("")}</select>` : ""}
+        ${show("hd") ? `<select data-f="hd"><option value="">สภาพ: ทั้งหมด</option>${[...Object.entries(HAND), ["none", "ไม่ระบุ"]].map(([v, t]) => `<option value="${v}" ${f.hd === v ? "selected" : ""}>${t}</option>`).join("")}</select>` : ""}
         <select data-f="sort">
-          ${[["new", "ล่าสุด"], ["code", "รหัส"], ["name", "ชื่อ"], ["year", "ปีที่ออก"], ["price", "ราคา"]]
+          ${[["new", "ล่าสุด"], ["code", "รหัส"], ["name", "ชื่อ"], ...(show("yr") ? [["year", "ปีที่ออก"]] : []), ...(show("pr") ? [["price", "ราคา"]] : [])]
             .map(([v, t]) => `<option value="${v}" ${f.sort === v ? "selected" : ""}>เรียง: ${t}</option>`).join("")}
         </select>
         ${nf ? `<button type="button" class="btn clrAll" data-clrf>✕ ล้างตัวกรอง</button>` : ""}
@@ -217,11 +224,11 @@ function renderList(keepScroll) {
     ${f.pl ? `<div class="banner"><span>${f.pl === "-" ? "📍 ยังไม่ระบุที่เก็บ" : esc(placeLabel(f.pl, f.ps))}</span>${f.pl !== "-" ? `<a class="btn" style="flex:none;padding:6px 10px" href="#/p/${f.pl}">เปิดหน้าที่เก็บ</a>` : ""}<button class="btn" style="flex:none;padding:6px 10px" id="clrLoc">ล้าง</button></div>` : ""}
     <div id="seriesBox"></div>
     <div class="stats" id="stats"></div>
-    <div class="viewtg"><button type="button" id="toQ" class="hidden"></button><span style="margin-right:auto"></span><button type="button" data-view="rows" class="${S.view === "rows" ? "on" : ""}">☰ แถว</button><button type="button" data-view="grid" class="${S.view !== "rows" ? "on" : ""}">▦ ตาราง</button></div>
+    <div class="viewtg">${vw ? "" : `<button type="button" id="toQ" class="hidden"></button>`}<span style="margin-right:auto"></span><button type="button" data-view="rows" class="${S.view === "rows" ? "on" : ""}">☰ แถว</button><button type="button" data-view="grid" class="${S.view !== "rows" ? "on" : ""}">▦ ตาราง</button></div>
     <div class="grid ${S.view === "rows" ? "rows" : ""}" id="grid"></div>`;
   $("#q").oninput = (e) => { f.q = e.target.value; drawGrid(); };
   view().querySelectorAll("[data-st]").forEach((b) => (b.onclick = () => { f.status = b.dataset.st; renderList(); }));
-  $("#toQ").onclick = () => { const ids = filtered().map((x) => x.id); if (!ids.length) return toast("ไม่มีรายการ"); if (ids.length > 30 && !confirm(`เพิ่ม ${ids.length} ชิ้นที่แสดงอยู่เข้าคิวพิมพ์?`)) return; location.hash = "#/labels?ids=" + ids.join(","); };
+  if ($("#toQ")) $("#toQ").onclick = () => { const ids = filtered().map((x) => x.id); if (!ids.length) return toast("ไม่มีรายการ"); if (ids.length > 30 && !confirm(`เพิ่ม ${ids.length} ชิ้นที่แสดงอยู่เข้าคิวพิมพ์?`)) return; location.hash = "#/labels?ids=" + ids.join(","); };
   view().querySelectorAll("[data-view]").forEach((b) => (b.onclick = () => { S.view = b.dataset.view; lsSet("toydex.view", S.view); renderList(true); }));
   $("#clrLoc") && ($("#clrLoc").onclick = () => { f.pl = f.ps = ""; renderList(); });
   $("#more").onclick = () => { S._showF = !S._showF; $("#filters").classList.toggle("hidden"); };
@@ -312,7 +319,7 @@ function boxTag(s) {
 function tileHtml(s) {
   const tg = `${s.q > 1 ? `<span class="tag">×${s.q}</span>` : ""}${s.lp ? `<span class="tag">🏷 พิมพ์แล้ว</span>` : ""}${boxTag(s)}${s.hd === "used" ? `<span class="tag">มือสอง</span>` : s.hd === "new" ? `<span class="tag">แกะโชว์</span>` : s.hd === "sealed" ? `<span class="tag">🆕 ซีล</span>` : ""}`;
   return `
-    <a class="tile" href="#/item/${s.id}">
+    <a class="tile" href="${V.tok ? `#/v/${V.tok}/i/${s.id}` : `#/item/${s.id}`}">
       <span class="badge ${s.st}">${STATUS[s.st]}</span>
       ${tg ? `<span class="tags">${tg}</span>` : ""}
       <div class="ph" data-thumb="${s.id}" data-v="${s.pv || 0}">${s.pv ? "" : "🧸"}</div>
@@ -321,7 +328,7 @@ function tileHtml(s) {
         <div class="code">${esc(s.c)}</div>
         <div class="name">${esc(s.n)}</div>
         <div class="sub">${esc([s.br, s.yr].filter(Boolean).join(" · ") || "-")}</div>
-        <div class="sub">${s.st === "owned" ? esc(itemPlaceText(s)) : money(s.pr)}</div>
+        <div class="sub">${V.tok ? (s.st === "owned" ? (s.plt ? "📍 " + esc(s.plt) : "") : s.pr != null ? money(s.pr) : "") : s.st === "owned" ? esc(itemPlaceText(s)) : money(s.pr)}</div>
         ${s.val != null ? `<div class="sub">มูลค่าประเมิน ${money(s.val)}</div>` : ""}
       </div>
     </a>`;
@@ -351,13 +358,13 @@ function drawGrid() {
     const ownL = all.filter((s) => s.st === "owned"), wish = all.filter((s) => s.st === "wish").length, sold = all.filter((s) => s.st === "sold").length;
     const v = ownL.reduce((t, s) => t + (s.val ?? s.pr ?? 0) * (s.q || 1), 0);
     sb.innerHTML = `<div class="card"><b>${esc(f.ser)}</b>
-      <div class="small" style="margin-top:6px">มีแล้ว <b>${ownL.reduce((t, s) => t + (s.q || 1), 0)}</b> ตัว · Wish list <b>${wish}</b> · ขายแล้ว <b>${sold}</b> · มูลค่าในคลัง <b>${money(v)}</b></div></div>`;
+      <div class="small" style="margin-top:6px">มีแล้ว <b>${ownL.reduce((t, s) => t + (s.q || 1), 0)}</b> ตัว · Wish list <b>${wish}</b> · ขายแล้ว <b>${sold}</b> ${V.tok && !V.f.val && !V.f.pr ? "" : ` · มูลค่าในคลัง <b>${money(v)}</b>`}</div></div>`;
   } else sb.innerHTML = "";
   const val = arr.filter((s) => s.st === "owned").reduce((t, s) => t + (s.val ?? s.pr ?? 0) * (s.q || 1), 0);
   const pcs = arr.reduce((t, s) => t + (s.q || 1), 0);
-  $("#stats").innerHTML = `<span>${arr.length} รายการ${pcs !== arr.length ? ` · ${pcs} ชิ้น` : ""}</span><span>มูลค่าในคลัง ${money(val)}</span>`;
+  $("#stats").innerHTML = `<span>${arr.length} รายการ${pcs !== arr.length ? ` · ${pcs} ชิ้น` : ""}</span><span>${V.tok && !V.f.val && !V.f.pr ? "" : `มูลค่าในคลัง ${money(val)}`}</span>`;
   const g = $("#grid");
-  if (!arr.length) { g.innerHTML = `<div class="center muted" style="grid-column:1/-1">ยังไม่มีของเล่น${S.items.size ? "ที่ตรงเงื่อนไข" : " กด ＋ เพิ่ม ด้านล่างได้เลย"}</div>`; return; }
+  if (!arr.length) { g.innerHTML = `<div class="center muted" style="grid-column:1/-1">ยังไม่มีของเล่น${S.items.size ? "ที่ตรงเงื่อนไข" : V.tok ? "" : " กด ＋ เพิ่ม ด้านล่างได้เลย"}</div>`; return; }
   if (f.pl && f.pl !== "-") {
     const items = arr.filter((s) => itemIn(s)), boxes = arr.filter((s) => boxIn(s));
     g.innerHTML = `<h3 style="grid-column:1/-1;margin:4px 0">🧸 ของเล่นที่นี่ (${items.length})</h3>` +
@@ -1117,7 +1124,7 @@ async function cropper(file, outSize = 600) {
 
 // ---------- settings ----------
 // settings sections: icon, colour — each list gets its own colour so you always know which group you're in
-const SEC = { places: ["🗄", "ที่เก็บ", "#E8DEF8"], series: ["🎬", "ซีรีส์", "#EADDFF"], categories: ["🗂", "หมวดหมู่", "#FFD8E4"], lines: ["🏷", "ประเภท", "#E7E0EC"], brands: ["🏭", "ยี่ห้อ", "#F9DEDC"] };
+const SEC = { shares: ["🔗", "ลิงก์แชร์", "#D9E8F5"], places: ["🗄", "ที่เก็บ", "#E8DEF8"], series: ["🎬", "ซีรีส์", "#EADDFF"], categories: ["🗂", "หมวดหมู่", "#FFD8E4"], lines: ["🏷", "ประเภท", "#E7E0EC"], brands: ["🏭", "ยี่ห้อ", "#F9DEDC"] };
 function setupSections() {
   const secs = [...view().querySelectorAll(".sec")]; if (!secs.length) return;
   const tb = document.querySelector(".topbar"), top = tb ? tb.offsetHeight : 0;
@@ -1166,6 +1173,11 @@ function renderSettings() {
       <button class="btn block" id="resetCtr" style="margin-top:8px">♻️ รีเซ็ตตัวนับรหัสให้เริ่ม 0001</button>
       <p class="muted small">ทั้งหมด ${S.items.size} ชิ้น · ตัวย่อซีรีส์ตั้ง/แก้ได้ในหัวข้อ "ซีรีส์" ด้านล่าง</p>
     </div>
+    <div class="card sec" data-sec="shares" style="--sc:${SEC.shares[2]}">
+      <h3 style="margin-top:0">🔗 ลิงก์แชร์ <span class="small">(ให้เพื่อนดูอย่างเดียว)</span></h3>
+      <div id="shRows"></div>
+      <a class="btn pri block" href="#/share/new" style="margin-top:10px">＋ สร้างลิงก์ใหม่</a>
+    </div>
     <div class="card sec" id="places" data-sec="places" style="--sc:${SEC.places[2]}">
       <h3 style="margin-top:0">🗄 ที่เก็บ <span class="small">(ตู้ · กล่องโชว์ · ลัง · จุดวาง)</span></h3>
       <div id="placeRows"></div>
@@ -1177,7 +1189,7 @@ function renderSettings() {
       <button class="btn pri block" id="npAdd" style="margin-top:10px">เพิ่ม</button>
     </div>
     ${Object.keys(LIST_KEYS).map(block).join("")}`;
-  drawPlaceRows();
+  drawPlaceRows(); drawShareRows();
   let npT = "cab";
   document.querySelectorAll("#npType button").forEach((b) => (b.onclick = () => {
     npT = b.dataset.v;
@@ -2124,6 +2136,17 @@ const HELP = [
     <p>เลือก <b>ซีรีส์</b> แล้วมีกล่องสรุป: มีแล้วกี่ตัว · Wish list · ขายแล้ว · มูลค่าในคลัง</p>
     <p><b>รูปกล่องอ้างอิง</b> ของที่เลือก "ไม่มีกล่อง" ยังใส่รูปกล่องได้ (เช่น ทิ้งกล่องไปแล้ว หรือหารูปจากเน็ต) แสดงเป็น "📦 รูปกล่อง (อ้างอิง)" ในหน้าของเล่น ไม่มี QR และที่เก็บกล่อง · ถ้าภายหลังได้กล่องมา เปลี่ยนเป็น "มีกล่อง" รูปเดิมยังอยู่</p>
     <p><b>ป้ายบนรูป</b> ×3 = มี 3 ชิ้น (รหัสเดียวกัน) · 📦 = กล่องอยู่ด้วยกัน · 📦↗ = กล่องแยกเก็บ · ไม่มีกล่อง · มือ1 / มือ2</p>`],
+  ["🔗 ลิงก์แชร์ให้เพื่อนดู", `
+    <p>ตั้งค่า → <b>🔗 ลิงก์แชร์</b> → <b>＋ สร้างลิงก์ใหม่</b> ได้ลิงก์ส่งเข้า LINE เพื่อนกดเปิดดูได้เลย <b>ไม่ต้องล็อกอิน และแก้อะไรไม่ได้</b></p>
+    <ul>
+      <li><b>ชื่อลิงก์</b> ตั้งไว้จำเองว่าส่งให้ใคร (เพื่อนไม่เห็น) สร้างได้หลายลิงก์ ไม่จำกัด</li>
+      <li><b>ของกลุ่มไหน</b> แตะเลือก ซีรีส์ · หมวด · ประเภท · ยี่ห้อ · สภาพ · กล่อง ได้หลายค่า ไม่เลือก = เอาทั้งหมด</li>
+      <li><b>ให้เพื่อนเห็นอะไร</b> แตะเลือกข้อมูล เช่น ราคาซื้อ มูลค่าประเมิน ที่เก็บ Wish list ของที่ขายแล้ว · รูป ชื่อ รหัส โชว์เสมอ · ข้อมูลที่ไม่เลือกจะไม่ถูกส่งไปที่ลิงก์เลย</li>
+      <li><b>อัปเดตเมื่อกดเอง</b> เพิ่ม/แก้ของในแอป เพื่อนยังเห็นแบบเดิม จนกว่าจะกด <b>อัปเดตเลย</b></li>
+      <li><b>สถานะ</b> 🟠 มีของใหม่/แก้ไข N ชิ้น ยังไม่ขึ้นลิงก์ (กด "ดูว่าชิ้นไหน") · 🟢 ตรงกับในแอปแล้ว</li>
+      <li><b>📋 คัดลอกลิงก์</b> ส่งซ้ำได้ · <b>แก้</b> เปลี่ยนกลุ่ม/ข้อมูลที่โชว์ (บันทึกแล้วอัปเดตลิงก์ทันที) · <b>ลบ</b> ลิงก์นั้นเปิดไม่ได้ทันที</li>
+    </ul>
+    <p class="muted">เพื่อนเปิดดูรูปได้รวมกันราววันละ 50,000 รูปฟรี ถ้าเกินรูปจะไม่ขึ้นจนถึงวันใหม่ (ไม่เสียเงิน)</p>`],
   ["📍 ค้นหาตามที่เก็บ", `
     <p>กรองตามที่เก็บ หรือสแกน QR ที่ติดตู้ กล่องโชว์ หรือลัง จะเห็น 2 กลุ่ม: <b>🧸 ของเล่นที่นี่</b> และ <b>📦 กล่องที่นี่</b> (กล่องที่แยกเก็บไว้ตรงนั้น) กด "ล้าง" เพื่อยกเลิกตัวกรองที่เก็บ</p>`],
   ["🗄 ที่เก็บ: ตู้ · กล่องโชว์ · ลัง · จุดวาง", `
@@ -2202,6 +2225,7 @@ const HELP = [
     </ul>`],
 ];
 const CHANGELOG = [
+  ["7.0", "ลิงก์แชร์ให้เพื่อนดูอย่างเดียว (ตั้งค่า → 🔗 ลิงก์แชร์): สร้างได้หลายลิงก์ ตั้งชื่อเอง · เลือกกลุ่มของ (ซีรีส์ หมวด ประเภท ยี่ห้อ สภาพ กล่อง) · ติ๊กข้อมูลที่ให้เห็น · อัปเดตเมื่อกดเอง · สถานะ 🟠/🟢 บอกว่าลิงก์ตามทันไหม · เพื่อนเปิดได้ไม่ต้องล็อกอิน แก้ไม่ได้"],
   ["6.9", "หน้าแรก: ปุ่มเดิม \"เข้าคิวพิมพ์\" เปลี่ยนเป็น \"🏷 ส่ง N ชิ้นไปหน้าฉลาก\" ขึ้นเฉพาะตอนใช้ตัวกรองหรือค้นหา (เลือกแค่สถานะไม่ขึ้น)"],
   ["6.8", "หน้าแรก: ปุ่ม ✕ ล้างตัวกรอง (ข้างปุ่มตัวกรอง และท้ายหน้าต่างตัวกรอง) ล้างทุกช่องในครั้งเดียว · ตัวเลขบนปุ่มตัวกรองอัปเดตทันที"],
   ["6.7", "ครอปรูป: เปิดมาเห็นรูปทั้งตัว ส่วนที่ไม่มีภาพเป็นสีขาว · ซูมออกได้ถึงเต็มรูป ซูมเข้าเพื่อตัดได้เหมือนเดิม"],
@@ -2268,4 +2292,184 @@ function renderHelp(fromLogin) {
       ${CHANGELOG.map(([v, t]) => `<li><b>v${v}</b> ${t}</li>`).join("")}</ul></div></details>`;
   if (fromLogin) $("#helpBack").onclick = (e) => { e.preventDefault(); renderLogin(); };
   window.scrollTo(0, 0);
+}
+
+
+// ---------- share links (ลิงก์แชร์ ดูอย่างเดียว) ----------
+// config: meta/lists.shares[tok] = {name, cond:{ser:[],…}, fields:{…}, at, n, k} (editors only)
+// public copy: pub/{tok} = {f, at, k} + pub/{tok}/c/{i} = {items:{id: summary}} (anyone with the link)
+const SH_FIELDS = [["cls", "ซีรีส์ · หมวด · ประเภท"], ["br", "ยี่ห้อ"], ["yr", "ปีที่ออก"], ["hd", "สภาพ"], ["bx", "กล่อง"], ["pr", "ราคาซื้อ"], ["val", "มูลค่าประเมิน"], ["place", "ที่เก็บในบ้าน"], ["wish", "Wish list"], ["sold", "ของที่ขายแล้ว"]];
+const SH_COND = [["ser", "ซีรีส์", "series"], ["cat", "หมวด", "categories"], ["ln", "ประเภท", "lines"], ["br", "ยี่ห้อ", "brands"], ["hd", "สภาพ", HAND], ["bx", "กล่อง", BOX]];
+const shUrl = (t) => `${baseUrl()}#/v/${t}`;
+const shDate = (ms) => (ms ? new Date(ms).toLocaleDateString("th-TH-u-ca-gregory", { day: "numeric", month: "short", year: "numeric" }) : "-");
+const shToken = () => Array.from(crypto.getRandomValues(new Uint8Array(18)), (x) => "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"[x % 56]).join("");
+function shMatch(c) {
+  const F = c.fields || {}, C = c.cond || {};
+  return [...S.items.values()].filter((s) => (s.st === "owned" || (s.st === "wish" && F.wish) || (s.st === "sold" && F.sold)) && !s.dm &&
+    SH_COND.every(([k]) => !(C[k] || []).length || C[k].includes(s[k])));
+}
+function shStale(c) {
+  const m = shMatch(c), ch = m.filter((s) => (s.u || 0) > (c.at || 0)), gone = Math.max(0, (c.n || 0) - m.length);
+  return { ch, gone, N: ch.length + gone };
+}
+function shSum(s, F) {
+  const o = { c: s.c || "", n: s.n || "", st: s.st, seq: s.seq || 0 };
+  if (s.pv) o.pv = s.pv;
+  if ((s.q || 1) > 1) o.q = s.q;
+  if (F.cls) for (const k of ["ser", "cat", "ln"]) if (s[k]) o[k] = s[k];
+  for (const k of ["br", "yr", "hd", "bx", "pr", "val"]) if (F[k] && s[k] != null && s[k] !== "") o[k] = s[k];
+  if (F.place && s.st === "owned" && s.pl) o.plt = placeLabel(s.pl, s.ps, false);
+  return o;
+}
+async function shPublish(tok, c) {
+  const m = shMatch(c), CH = 800, k = Math.max(1, Math.ceil(m.length / CH)), at = Date.now(), b = writeBatch(db);
+  for (let i = 0; i < k; i++) b.set(doc(db, "pub", tok, "c", String(i)), { items: Object.fromEntries(m.slice(i * CH, (i + 1) * CH).map((s) => [s.id, shSum(s, c.fields)])) });
+  for (let i = k; i < (c.k || 0); i++) b.delete(doc(db, "pub", tok, "c", String(i)));
+  b.set(doc(db, "pub", tok), { f: c.fields, at, k });
+  b.set(doc(db, "meta", "lists"), { shares: { [tok]: { name: c.name, cond: c.cond, fields: c.fields, at, k, n: m.length } } }, { merge: true });
+  await b.commit();
+  return m.length;
+}
+async function shDelete(tok) {
+  const c = (S.lists.shares || {})[tok] || {}, b = writeBatch(db);
+  for (let i = 0; i < (c.k || 1); i++) b.delete(doc(db, "pub", tok, "c", String(i)));
+  b.delete(doc(db, "pub", tok));
+  b.set(doc(db, "meta", "lists"), { shares: { [tok]: deleteField() } }, { merge: true });
+  await b.commit();
+}
+async function shCopy(tok) {
+  const u = shUrl(tok);
+  try { await navigator.clipboard.writeText(u); toast("คัดลอกลิงก์แล้ว วางใน LINE ได้เลย"); }
+  catch { prompt("คัดลอกลิงก์นี้", u); }
+}
+function drawShareRows() {
+  const el = $("#shRows"); if (!el) return;
+  const sh = Object.entries(S.lists.shares || {}).sort((a, b) => (a[1].name || "").localeCompare(b[1].name || "", "th"));
+  if (!sh.length) { el.innerHTML = `<div class="muted small">ยังไม่มีลิงก์ · สร้างลิงก์แล้วส่งให้เพื่อนทาง LINE เพื่อนเปิดดูได้โดยไม่ต้องล็อกอิน และแก้อะไรไม่ได้</div>`; return; }
+  el.innerHTML = sh.map(([t, c]) => {
+    const st = shStale(c);
+    return `<div class="shrow">
+      <div><b>🔗 ${esc(c.name)}</b></div>
+      <div class="small" style="margin-top:2px">${st.N ? `🟠 มีของใหม่/แก้ไข ${st.N} ชิ้น ยังไม่ขึ้นลิงก์ · <a href="#" data-shsee="${t}">ดูว่าชิ้นไหน</a>` : "🟢 ตรงกับในแอปแล้ว"}</div>
+      <div class="hidden small shsee" id="see_${t}">${st.ch.map((s) => `<div>· ${esc(s.c)} ${esc(s.n)}</div>`).join("")}${st.gone ? `<div>· อีก ${st.gone} ชิ้นถูกลบ ขาย หรือย้ายออกจากกลุ่ม</div>` : ""}</div>
+      <div class="muted small">ในลิงก์ ${c.n || 0} ชิ้น · อัปเดตล่าสุด ${shDate(c.at)}</div>
+      <div class="row wrap" style="margin-top:6px">
+        ${st.N ? `<button class="btn pri" data-shup="${t}">อัปเดตเลย</button>` : ""}
+        <button class="btn" data-shcp="${t}">📋 คัดลอกลิงก์</button>
+        <a class="btn" href="#/share/${t}">แก้</a>
+        <button class="btn danger" data-shdel="${t}">ลบ</button>
+      </div></div>`;
+  }).join("");
+  el.querySelectorAll("[data-shsee]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); $("#see_" + a.dataset.shsee).classList.toggle("hidden"); }));
+  el.querySelectorAll("[data-shcp]").forEach((b) => (b.onclick = () => shCopy(b.dataset.shcp)));
+  el.querySelectorAll("[data-shup]").forEach((b) => (b.onclick = async () => {
+    b.disabled = true; S._secOpen = "shares";
+    try { const n = await shPublish(b.dataset.shup, S.lists.shares[b.dataset.shup]); toast(`อัปเดตแล้ว · ${n} ชิ้น`); } catch (e) { b.disabled = false; toast("อัปเดตไม่สำเร็จ: " + (e.code || e.message)); }
+  }));
+  el.querySelectorAll("[data-shdel]").forEach((b) => (b.onclick = async () => {
+    const t = b.dataset.shdel;
+    if (!confirm(`ลบลิงก์ "${S.lists.shares[t].name}"?\nเพื่อนที่มีลิงก์นี้จะเปิดไม่ได้ทันที (ข้อมูลของเล่นไม่หาย)`)) return;
+    S._secOpen = "shares";
+    try { await shDelete(t); toast("ลบลิงก์แล้ว"); } catch (e) { toast("ลบไม่สำเร็จ: " + (e.code || e.message)); }
+  }));
+}
+function renderShareForm(tok) {
+  const old = tok !== "new" ? (S.lists.shares || {})[tok] : null;
+  if (tok !== "new" && !old) { location.replace("#/settings"); return; }
+  const c = old ? JSON.parse(JSON.stringify(old)) : { name: "", cond: {}, fields: { cls: true, br: true, yr: true } };
+  SH_COND.forEach(([k]) => (c.cond[k] = c.cond[k] || []));
+  SH_FIELDS.forEach(([k]) => (c.fields[k] = !!c.fields[k]));
+  const vals = (src) => (typeof src === "string" ? (S.lists[src] || []).map((v) => [v, v]) : Object.entries(src));
+  const chip = (attr, k, v, t, on) => `<button type="button" class="chip ${on ? "on" : ""}" ${attr}="${k}" data-v="${esc(v)}">${esc(t)}</button>`;
+  view().innerHTML = `
+    <div class="card shform">
+      <a href="#/settings">← กลับ</a>
+      <h2>${old ? "แก้ลิงก์" : "สร้างลิงก์ใหม่"}</h2>
+      <label>ชื่อลิงก์ <span class="muted">(ไว้จำเองว่าส่งให้ใคร เพื่อนไม่เห็น)</span></label>
+      <input id="shName" value="${esc(c.name)}" placeholder="เช่น ก๊วน Playmobil">
+      <h3>ของกลุ่มไหน</h3>
+      <p class="muted small">ไม่เลือก = เอาทั้งหมด · เลือกได้หลายค่า</p>
+      ${SH_COND.map(([k, t, src]) => { const v = vals(src); return v.length ? `<div class="small" style="margin-top:8px"><b>${t}</b></div><div class="shchips">${v.map(([val, lab]) => chip("data-ck", k, val, lab, c.cond[k].includes(val))).join("")}</div>` : ""; }).join("")}
+      <h3>ให้เพื่อนเห็นอะไร</h3>
+      <p class="muted small">รูป ชื่อ และรหัส โชว์เสมอ · ของที่มีในคลังโชว์เสมอ</p>
+      <div class="shchips">${SH_FIELDS.map(([k, t]) => chip("data-fk", k, "1", t, c.fields[k])).join("")}</div>
+      <div class="banner" id="shCnt" style="margin-top:12px"></div>
+      <div class="row" style="margin-top:10px"><a class="btn" href="#/settings">ยกเลิก</a><button class="btn pri" id="shSave">บันทึกและอัปเดตลิงก์</button></div>
+    </div>`;
+  const cnt = () => ($("#shCnt").textContent = `ลิงก์นี้จะมีของ ${shMatch(c).length} ชิ้น`);
+  view().querySelectorAll("[data-ck]").forEach((b) => (b.onclick = () => {
+    const a = c.cond[b.dataset.ck], v = b.dataset.v, i = a.indexOf(v);
+    if (i < 0) a.push(v); else a.splice(i, 1);
+    b.classList.toggle("on", i < 0); cnt();
+  }));
+  view().querySelectorAll("[data-fk]").forEach((b) => (b.onclick = () => { const k = b.dataset.fk; c.fields[k] = !c.fields[k]; b.classList.toggle("on", c.fields[k]); cnt(); }));
+  cnt();
+  $("#shSave").onclick = async () => {
+    c.name = $("#shName").value.trim();
+    if (!c.name) { toast("ตั้งชื่อลิงก์ก่อน"); $("#shName").focus(); return; }
+    const t = old ? tok : shToken(), btn = $("#shSave"); btn.disabled = true; btn.textContent = "กำลังบันทึก…";
+    try {
+      const n = await shPublish(t, c);
+      S._secOpen = "shares";
+      if (!old) { try { await navigator.clipboard.writeText(shUrl(t)); toast(`สร้างลิงก์แล้ว (${n} ชิ้น) · คัดลอกลิงก์ให้แล้ว`); } catch { toast(`สร้างลิงก์แล้ว (${n} ชิ้น)`); } }
+      else toast(`บันทึกแล้ว · ${n} ชิ้น`);
+      location.hash = "#/settings";
+    } catch (e) { btn.disabled = false; btn.textContent = "บันทึกและอัปเดตลิงก์"; toast("บันทึกไม่สำเร็จ: " + (e.code || e.message)); }
+  };
+}
+
+// viewer (friend opens #/v/TOKEN) — no login, read-only copy
+async function startViewer() {
+  const tok = (location.hash.split("/")[2] || "").split(/[?#]/)[0];
+  V.tok = tok;
+  document.body.classList.add("viewer");
+  $(".brand").setAttribute("href", "#/v/" + tok);
+  $("#nav").classList.add("hidden"); $("#who").textContent = "";
+  view().innerHTML = `<div class="center muted">กำลังโหลด…</div>`;
+  try {
+    const p = (await getDoc(doc(db, "pub", tok))).data();
+    if (!p) throw new Error("gone");
+    V.f = p.f || {};
+    const m = new Map();
+    for (let i = 0; i < (p.k || 1); i++) {
+      const d = (await getDoc(doc(db, "pub", tok, "c", String(i)))).data();
+      for (const [id, s] of Object.entries(d?.items || {})) m.set(id, { id, ...s });
+    }
+    S.items = m; S.ready = true;
+    for (const [lk, key] of [["series", "ser"], ["categories", "cat"], ["lines", "ln"], ["brands", "br"]])
+      S.lists[lk] = [...new Set([...m.values()].map((s) => s[key]).filter(Boolean))].sort((a, b) => a.localeCompare(b, "th"));
+    viewerRoute();
+  } catch (e) {
+    view().innerHTML = `<div class="center">ลิงก์นี้เปิดไม่ได้<br><span class="muted small">อาจถูกยกเลิกแล้ว ลองขอลิงก์ใหม่จากเจ้าของ</span></div>`;
+  }
+}
+function viewerRoute() {
+  if (!S.ready) return;
+  const p = (location.hash || "").split("/");
+  window.scrollTo(0, 0);
+  if (p[3] === "i" && p[4]) renderViewerItem(p[4]); else renderList();
+}
+async function renderViewerItem(id) {
+  const s = S.items.get(id);
+  if (!s) { location.replace("#/v/" + V.tok); return; }
+  view().innerHTML = `<div class="center muted">กำลังโหลด…</div>`;
+  let photo = null;
+  if (s.pv) { try { photo = (await getDoc(doc(db, "photos", id))).data()?.d; } catch { } }
+  const row = (k, v) => (v == null || v === "" ? "" : `<dt>${k}</dt><dd>${v}</dd>`);
+  view().innerHTML = `
+    <div class="card">
+      <div class="row" style="margin-bottom:10px"><a href="#/v/${V.tok}" style="flex:none">← กลับ</a><span></span>
+        <span class="badge ${s.st}" style="flex:none">${STATUS[s.st] || ""}</span></div>
+      ${photo ? `<img class="detail-photo" src="${photo}" alt="">` : `<div class="detail-photo" style="display:grid;place-items:center;font-size:64px">🧸</div>`}
+      <div class="muted small" style="margin-top:12px;font-weight:700">${esc(s.c)}</div>
+      <h2 style="margin-top:2px">${esc(s.n)}</h2>
+      <dl class="kv">
+        ${row("ซีรีส์", esc(s.ser))}${row("หมวดหมู่", esc(s.cat))}${row("ประเภท", esc(s.ln))}${(s.q || 1) > 1 ? row("จำนวน", `${s.q} ชิ้น`) : ""}
+        ${row("ยี่ห้อ", esc(s.br))}${row("ปีที่ออก", esc(s.yr))}
+        ${row("กล่อง", BOX[s.bx] || "")}${row("สภาพ", HAND[s.hd] || "")}
+        ${row("ที่เก็บ", esc(s.plt))}
+        ${row(s.st === "wish" ? "ราคาที่ตั้งใจ" : "ราคาซื้อ", s.pr != null ? money(s.pr) : "")}
+        ${row("มูลค่าประเมิน", s.val != null ? money(s.val) : "")}
+      </dl>
+    </div>`;
 }
