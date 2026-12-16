@@ -373,3 +373,14 @@ input:focus,select:focus,textarea:focus{box-shadow:inset 0 0 0 2px #7C74E6}
 .tile .tag{font-size:10.5px;padding:0 5px;line-height:17px;border-radius:4px;box-shadow:0 1px 2px rgba(0,0,0,.15)}
 .grid.rows .tile .badge{top:13px;left:13px}
 .grid.rows .tile .tags{top:33px;left:13px;bottom:auto}
+/* v6.2: choice buttons never change size when selected */
+.seg button{flex:1 1 0;min-width:64px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.seg button::before{content:"✓ ";visibility:hidden}
+.seg button.on::before{visibility:visible}
+.chip.on::before{content:none}
+.pick{display:flex;align-items:center;gap:8px}
+.pick .t{flex:1;min-width:0}
+.qhit{cursor:pointer}
+.viewtg{align-items:center}
+.seg button{position:relative;padding:6px 4px;text-overflow:clip}
+.seg button::before{content:"✓";position:absolute;top:1px;right:5px;font-size:11px;line-height:14px}

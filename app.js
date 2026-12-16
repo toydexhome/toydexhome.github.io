@@ -9,7 +9,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const APP_VERSION = "6.1";
+const APP_VERSION = "6.2";
 const EDITORS = ["rerk.th@gmail.com", "sasiporn.yanil@gmail.com"];
 const CHUNK_SIZE = 1500;
 const STATUS = { owned: "มีในคลัง", wish: "Wish list", sold: "ขายแล้ว" };
@@ -213,10 +213,11 @@ function renderList(keepScroll) {
     ${f.pl ? `<div class="banner"><span>${f.pl === "-" ? "📍 ยังไม่ระบุที่เก็บ" : esc(placeLabel(f.pl, f.ps))}</span>${f.pl !== "-" ? `<a class="btn" style="flex:none;padding:6px 10px" href="#/p/${f.pl}">เปิดหน้าที่เก็บ</a>` : ""}<button class="btn" style="flex:none;padding:6px 10px" id="clrLoc">ล้าง</button></div>` : ""}
     <div id="seriesBox"></div>
     <div class="stats" id="stats"></div>
-    <div class="viewtg"><button type="button" data-view="rows" class="${S.view === "rows" ? "on" : ""}">☰ แถว</button><button type="button" data-view="grid" class="${S.view !== "rows" ? "on" : ""}">▦ ตาราง</button></div>
+    <div class="viewtg"><button type="button" id="toQ" style="margin-right:auto">🏷 เข้าคิวพิมพ์</button><button type="button" data-view="rows" class="${S.view === "rows" ? "on" : ""}">☰ แถว</button><button type="button" data-view="grid" class="${S.view !== "rows" ? "on" : ""}">▦ ตาราง</button></div>
     <div class="grid ${S.view === "rows" ? "rows" : ""}" id="grid"></div>`;
   $("#q").oninput = (e) => { f.q = e.target.value; drawGrid(); };
   view().querySelectorAll("[data-st]").forEach((b) => (b.onclick = () => { f.status = b.dataset.st; renderList(); }));
+  $("#toQ").onclick = () => { const ids = filtered().map((x) => x.id); if (!ids.length) return toast("ไม่มีรายการ"); if (ids.length > 30 && !confirm(`เพิ่ม ${ids.length} ชิ้นที่แสดงอยู่เข้าคิวพิมพ์?`)) return; location.hash = "#/labels?ids=" + ids.join(","); };
   view().querySelectorAll("[data-view]").forEach((b) => (b.onclick = () => { S.view = b.dataset.view; lsSet("toydex.view", S.view); renderList(true); }));
   $("#clrLoc") && ($("#clrLoc").onclick = () => { f.pl = f.ps = ""; renderList(); });
   $("#more").onclick = () => { S._showF = !S._showF; $("#filters").classList.toggle("hidden"); };
@@ -304,7 +305,7 @@ function tileHtml(s) {
   return `
     <a class="tile" href="#/item/${s.id}">
       <span class="badge ${s.st}">${STATUS[s.st]}</span>
-      ${s.bx || s.hd || s.q > 1 ? `<span class="tags">${s.q > 1 ? `<span class="tag">×${s.q}</span>` : ""}${boxTag(s)}${s.hd === "used" ? `<span class="tag">มือสอง</span>` : s.hd === "new" ? `<span class="tag">แกะโชว์</span>` : s.hd === "sealed" ? `<span class="tag">🆕 ซีล</span>` : ""}</span>` : ""}
+      ${s.bx || s.hd || s.q > 1 || s.lp ? `<span class="tags">${s.q > 1 ? `<span class="tag">×${s.q}</span>` : ""}${s.lp ? `<span class="tag">🏷 พิมพ์แล้ว</span>` : ""}${boxTag(s)}${s.hd === "used" ? `<span class="tag">มือสอง</span>` : s.hd === "new" ? `<span class="tag">แกะโชว์</span>` : s.hd === "sealed" ? `<span class="tag">🆕 ซีล</span>` : ""}</span>` : ""}
       <div class="ph" data-thumb="${s.id}" data-v="${s.pv || 0}">${s.pv ? "" : "🧸"}</div>
       <div class="meta">
         <div class="code">${esc(s.c)}</div>
@@ -399,7 +400,7 @@ function ppInner(prefix) {
     </div>
     <div data-pp="cam" style="margin-top:6px"></div>
     ${st.adding ? `<div class="card" style="background:#f5f6fa;margin-top:6px">
-      <div class="seg">${Object.entries(PTYPE).map(([k, T]) => `<button type="button" class="pk ${nt === k ? "on" : ""}" data-pp="ntype" data-v="${k}">${T.i} ${T.t}</button>`).join("")}</div>
+      <div class="seg">${Object.entries(PTYPE).map(([k, T]) => `<button type="button" class="pk ${nt === k ? "on" : ""}" data-pp="ntype" data-v="${k}">${T.t}</button>`).join("")}</div>
       <label>ชื่อเรียก <span class="muted">ไม่บังคับ</span></label><input data-pp="nname">
       ${nt === "crate" ? `<label>วางอยู่ที่</label><input data-pp="nnote" placeholder="เช่น ใต้เตียง">` : `<label>จำนวนชั้น</label><input data-pp="nsh" type="number" inputmode="numeric" min="0" max="30" value="0">`}
       <div class="row" style="margin-top:8px"><button type="button" class="btn pri" data-pp="create">สร้าง</button><button type="button" class="btn" data-pp="cancel">ยกเลิก</button></div>
@@ -473,6 +474,7 @@ async function renderPlace(code) {
         <button class="btn pri" id="putBtn">📥 เก็บของเข้าที่นี้</button>
         <a class="btn" href="#/new?place=${code}${st.shelf ? "&shelf=" + st.shelf : ""}">＋ เพิ่มของใหม่ที่นี่</a>
         <a class="btn" href="#/labels?place=${code}">🏷️ พิมพ์ QR</a>
+        ${u.items.length ? `<a class="btn" href="#/labels?ids=${u.items.map((x) => x.id).join(",")}">🏷 ฉลากของในนี้</a>` : ""}
         <a class="btn" href="#/settings#places" style="flex:none">⚙️</a>
       </div>
       <div id="putPanel"></div>
@@ -599,8 +601,8 @@ async function renderDetail(id, focusBox) {
     <div class="card qrbox">
       <img src="${qrDataUrl(itemUrl(it.code), 4)}" alt="QR">
       <div><b>${esc(it.code)}</b><div class="muted small">สแกน QR นี้เพื่อเปิดหน้านี้</div>
-        <div class="small">${S.items.get(id)?.lp ? "✅ พิมพ์ฉลากแล้ว" : "ยังไม่ได้พิมพ์ฉลาก"}</div>
-        <a class="btn" style="margin-top:8px" href="#/labels?ids=${id}">🏷️ พิมพ์ฉลาก</a></div>
+        <div class="small">${S.items.get(id)?.lp ? "🏷 ฉลาก: พิมพ์แล้ว " + new Date(S.items.get(id).lp).toLocaleDateString("th-TH-u-ca-gregory", { day: "numeric", month: "short", year: "numeric" }) : "🏷 ฉลาก: ยังไม่เคยพิมพ์"}${hasBox ? `<br>🏷 ฉลากกล่อง: ${S.items.get(id)?.lpb ? "พิมพ์แล้ว " + new Date(S.items.get(id).lpb).toLocaleDateString("th-TH-u-ca-gregory", { day: "numeric", month: "short", year: "numeric" }) : "ยังไม่เคยพิมพ์"}` : ""}</div>
+        <a class="btn" style="margin-top:8px" href="#/labels?ids=${id}">🏷 พิมพ์ฉลาก (เข้าคิว)</a></div>
     </div>
     <div class="card">
       <h3 style="margin-top:0">ประวัติ</h3>
@@ -1151,7 +1153,7 @@ function renderSettings() {
       <h3 style="margin-top:0">🗄 ที่เก็บ <span class="small">(ตู้ · กล่องโชว์ · ลัง · จุดวาง)</span></h3>
       <div id="placeRows"></div>
       <h3>＋ เพิ่มที่เก็บ</h3>
-      <div class="seg" id="npType">${Object.entries(PTYPE).map(([k, T]) => `<button type="button" class="pk ${k === "cab" ? "on" : ""}" data-v="${k}">${T.i} ${T.t}</button>`).join("")}</div>
+      <div class="seg" id="npType">${Object.entries(PTYPE).map(([k, T]) => `<button type="button" class="pk ${k === "cab" ? "on" : ""}" data-v="${k}">${T.t}</button>`).join("")}</div>
       <label>ชื่อเรียก <span class="muted">ไม่บังคับ</span></label><input id="npName">
       <div id="npShBox"><label>จำนวนชั้น</label><input id="npSh" type="number" inputmode="numeric" min="0" max="30" value="0"></div>
       <div id="npNoteBox" class="hidden"><label>วางอยู่ที่</label><input id="npNote" placeholder="เช่น ใต้เตียง"></div>
@@ -1761,23 +1763,27 @@ function renderLabel(lab, wmm, hmm, pxmm = PXMM) {
 
 function renderLabels() {
   const qs = new URLSearchParams(location.hash.split("?")[1] || "");
-  const L = S._lab || (S._lab = { mode: "items", filter: "unprinted", sel: new Set(), q: "", loc: "" });
-  if (qs.get("ids")) { L.mode = "items"; L.filter = "all"; L.sel = new Set(qs.get("ids").split(",")); history.replaceState(null, "", "#/labels"); }
-  if (qs.get("box")) { L.mode = "box"; L.filter = "all"; L.sel = new Set(qs.get("box").split(",")); history.replaceState(null, "", "#/labels"); }
-  if (qs.get("place")) { L.mode = "place"; L.sel = new Set([qs.get("place").toUpperCase()]); history.replaceState(null, "", "#/labels"); }
+  // print queue: user picks what to print; kept per phone (localStorage), one queue per mode
+  const L = S._lab || (S._lab = { mode: "items", q: "" });
+  const qKey = () => "toydex.q." + L.mode;
+  const loadQ = () => { L.sel = new Set(lsGet(qKey(), [])); };
+  const saveQ = () => lsSet(qKey(), [...L.sel]);
+  const addQ = (mode, ids) => { L.mode = mode; loadQ(); ids.forEach((i) => i && L.sel.add(i)); saveQ(); history.replaceState(null, "", "#/labels"); };
+  if (qs.get("ids")) addQ("items", qs.get("ids").split(","));
+  else if (qs.get("box")) addQ("box", qs.get("box").split(","));
+  else if (qs.get("place")) addQ("place", [qs.get("place").toUpperCase()]);
+  else loadQ();
   const isBoxMode = () => L.mode === "box";
   const pf = () => (isBoxMode() ? "lpb" : "lp");
   let size = lsGet("toydex.size", [40, 30]);
   const isCustom = !SIZES.some(([w, h]) => w === size[0] && h === size[1]);
 
-  const itemsList = () => {
-    let arr = [...S.items.values()].filter((s) => s.st !== "sold" && (!isBoxMode() || s.bx === "yes"));
-    if (L.filter === "unprinted") arr = arr.filter((s) => !s[pf()]);
-    if (L.loc) arr = arr.filter((s) => (isBoxMode() ? s.bw === 0 && s.bpl === L.loc : s.pl === L.loc));
-    const q = L.q.trim().toLowerCase();
-    if (q) arr = arr.filter((s) => [s.c, s.n, s.br, s.ser].join(" ").toLowerCase().includes(q));
-    return arr.sort((a, b) => (a.c || "").localeCompare(b.c || ""));
+  const itemsList = () => [...L.sel].map((id) => S.items.get(id)).filter((s) => s && (!isBoxMode() || s.bx === "yes"));
+  const searchHits = () => {
+    const q = L.q.trim().toLowerCase(); if (!q) return [];
+    return [...S.items.values()].filter((s) => !L.sel.has(s.id) && (!isBoxMode() || s.bx === "yes") && [s.c, s.n, s.br, s.ser].join(" ").toLowerCase().includes(q)).slice(0, 10);
   };
+  const pdate = (t) => new Date(t).toLocaleDateString("th-TH-u-ca-gregory", { day: "numeric", month: "short", year: "numeric" });
   const labelsFor = () => {
     if (L.mode === "items") return [...L.sel].map((id) => S.items.get(id)).filter(Boolean).map((s) => ({
       key: s.id, url: itemUrl(s.c), title: s.c, sub: s.n, foot: s.pl ? placeLabel(s.pl, s.ps, false) : "" }));
@@ -1810,17 +1816,15 @@ function renderLabels() {
       </div>
       <div class="card">
         ${L.mode !== "place" ? `
-          <input id="lq" type="search" placeholder="🔍 ค้นหา" value="${esc(L.q)}">
-          <div class="chips">
-            <button class="chip ${L.filter === "unprinted" ? "on" : ""}" data-flt="unprinted">ยังไม่พิมพ์</button>
-            <button class="chip ${L.filter === "all" ? "on" : ""}" data-flt="all">ทั้งหมด</button>
-          </div>
-          <select id="lloc"><option value="">ทุกที่เก็บ</option>${placeCodes().map((k) => `<option value="${k}" ${L.loc === k ? "selected" : ""}>${esc(placeIcon(k) + " " + placeName(k))}</option>`).join("")}</select>` : `<div class="muted small">ฉลากติดที่ตู้ กล่องโชว์ หรือลัง สแกนแล้วเห็นของทั้งหมดในที่นั้น</div>`}
-        <div class="row" style="margin:10px 0 4px"><span class="small muted">${list.length} รายการ · เลือก ${L.sel.size}</span>
-          <button class="btn" style="flex:none;padding:6px 10px" id="selAll">เลือกทั้งหมด</button>
-          <button class="btn" style="flex:none;padding:6px 10px" id="selNone">ล้าง</button></div>
+          <h3 style="margin-top:0">คิวพิมพ์${isBoxMode() ? "ฉลากกล่อง" : ""} (${list.length})</h3>
+          <input id="lq" type="search" placeholder="🔍 ค้นหารหัส/ชื่อ เพื่อเพิ่มเข้าคิว" value="${esc(L.q)}">
+          <div id="hits">${searchHits().map((s) => `<div class="pick qhit" data-add="${s.id}"><span class="t"><div><b>${esc(s.c)}${isBoxMode() ? "-B" : ""}</b> ${esc(s.n)}</div><div class="muted small">${s[pf()] ? "เคยพิมพ์แล้ว " + pdate(s[pf()]) : "ยังไม่เคยพิมพ์"}</div></span><button type="button" class="btn" style="flex:none">＋ เพิ่ม</button></div>`).join("") || (L.q.trim() ? `<div class="muted small" style="padding:6px 0">ไม่พบ หรืออยู่ในคิวแล้ว</div>` : "")}</div>
+          <div class="muted small" style="margin-top:6px">เพิ่มได้จากหน้าของเล่น (🏷 พิมพ์ฉลาก) · หน้ารายการ (🏷 เข้าคิวพิมพ์) · หน้าที่เก็บ (🏷 ฉลากของในนี้)</div>` : `<div class="muted small">ฉลากติดที่ตู้ กล่องโชว์ ลัง หรือจุดวาง สแกนแล้วเห็นของทั้งหมดในที่นั้น</div>`}
+        <div class="row" style="margin:10px 0 4px"><span class="small muted">${L.mode !== "place" ? `ในคิว ${list.length} ชิ้น` : `${list.length} ที่ · เลือก ${L.sel.size}`}</span>
+          ${L.mode === "place" ? `<button class="btn" style="flex:none" id="selAll">เลือกทั้งหมด</button>` : ""}
+          <button class="btn" style="flex:none" id="selNone">${L.mode !== "place" ? "ล้างคิว" : "ล้าง"}</button></div>
         <div id="picks">${L.mode !== "place"
-          ? list.map((s) => `<label class="pick"><input type="checkbox" data-k="${s.id}" ${L.sel.has(s.id) ? "checked" : ""}><span class="t"><div><b>${esc(s.c)}${isBoxMode() ? "-B" : ""}</b> ${esc(s.n)}</div><div class="muted small">${isBoxMode() ? "📦 " + esc(boxLoc(s)) : esc(s.pl ? itemPlaceText(s) : STATUS[s.st])}</div></span>${s[pf()] ? `<span class="ok">✅ พิมพ์แล้ว</span>` : ""}</label>`).join("") || `<div class="muted small" style="padding:8px">ไม่มีรายการ</div>`
+          ? list.map((s) => `<div class="pick"><span class="t"><div><b>${esc(s.c)}${isBoxMode() ? "-B" : ""}</b> ${esc(s.n)}</div><div class="muted small">${isBoxMode() ? "📦 " + esc(boxLoc(s)) : esc(s.pl ? itemPlaceText(s) : STATUS[s.st])}</div></span>${s[pf()] ? `<span class="ok">🏷 เคยพิมพ์แล้ว</span>` : ""}<button type="button" class="btn" style="flex:none" data-rm="${s.id}" aria-label="เอาออก">✕</button></div>`).join("") || `<div class="muted small" style="padding:8px">คิวว่าง — ค้นหาด้านบน หรือกด 🏷 จากหน้าอื่นเพื่อเพิ่ม</div>`
           : list.map((k) => { const p = placeOf(k), u = placeUsage(k); return `<label class="pick"><input type="checkbox" data-k="${k}" ${L.sel.has(k) ? "checked" : ""}><span class="t"><div>${esc(placeIcon(k) + " " + placeName(k))}</div><div class="muted small">${esc(placeType(k) === "crate" ? (p.note ? "📍 " + p.note : "ยังไม่ได้เขียนที่วาง") : (p.sh ? p.sh + " ชั้น" : "ไม่มีชั้น"))} · ของ ${u.items.length + u.boxes.length} ชิ้น</div></span></label>`; }).join("") || `<div class="muted small" style="padding:8px">ยังไม่มีที่เก็บ — เพิ่มได้ใน ⚙️ ตั้งค่า</div>`}
         </div>
       </div>
@@ -1841,7 +1845,7 @@ function renderLabels() {
       </div>`;
 
     prPaint(size);
-    view().querySelectorAll("[data-mode]").forEach((b) => (b.onclick = () => { if (L.mode !== b.dataset.mode) { L.mode = b.dataset.mode; L.sel = new Set(); draw(); } }));
+    view().querySelectorAll("[data-mode]").forEach((b) => (b.onclick = () => { if (L.mode !== b.dataset.mode) { L.mode = b.dataset.mode; L.q = ""; loadQ(); draw(); } }));
     $("#size").onchange = (e) => {
       if (e.target.value === "custom") { $("#customBox").classList.remove("hidden"); return; }
       size = e.target.value.split("x").map(Number); lsSet("toydex.size", size); draw();
@@ -1852,11 +1856,11 @@ function renderLabels() {
       size = [w, h]; lsSet("toydex.size", size); renderLabels();
     });
     $("#lq") && ($("#lq").oninput = (e) => { L.q = e.target.value; clearTimeout(draw._t); draw._t = setTimeout(() => { draw(); const i = $("#lq"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 400); });
-    view().querySelectorAll("[data-flt]").forEach((b) => (b.onclick = () => { L.filter = b.dataset.flt; draw(); }));
-    $("#lloc") && ($("#lloc").onchange = (e) => { L.loc = e.target.value; draw(); });
-    view().querySelectorAll("#picks input").forEach((cb) => (cb.onchange = () => { cb.checked ? L.sel.add(cb.dataset.k) : L.sel.delete(cb.dataset.k); draw(); }));
-    $("#selAll").onclick = () => { list.forEach((s) => L.sel.add(L.mode !== "place" ? s.id : s)); draw(); };
-    $("#selNone").onclick = () => { L.sel.clear(); draw(); };
+    view().querySelectorAll("[data-add]").forEach((r) => (r.onclick = () => { L.sel.add(r.dataset.add); saveQ(); draw(); }));
+    view().querySelectorAll("[data-rm]").forEach((b) => (b.onclick = () => { L.sel.delete(b.dataset.rm); saveQ(); draw(); }));
+    view().querySelectorAll("#picks input").forEach((cb) => (cb.onchange = () => { cb.checked ? L.sel.add(cb.dataset.k) : L.sel.delete(cb.dataset.k); saveQ(); draw(); }));
+    $("#selAll") && ($("#selAll").onclick = () => { list.forEach((k) => L.sel.add(k)); saveQ(); draw(); });
+    $("#selNone").onclick = () => { if (L.mode !== "place" && L.sel.size && !confirm("ล้างคิวพิมพ์ทั้งหมด?")) return; L.sel.clear(); saveQ(); draw(); };
     if (!L.sel.size) return;
 
     const labs = labelsFor().map((l) => ({ ...l, canvas: renderLabel(l, size[0], size[1]) }));
@@ -1898,7 +1902,7 @@ function renderLabels() {
       const ok = await prPrint(labs, size);
       const ids = ok.filter((k) => S.items.has(k));
       if (L.mode !== "place" && ids.length) {
-        try { await markPrinted(ids); ids.forEach((id) => L.sel.delete(id)); } catch (e) { toast("พิมพ์แล้วแต่บันทึกสถานะไม่สำเร็จ: " + e.code, 4000); }
+        try { await markPrinted(ids); ids.forEach((id) => L.sel.delete(id)); saveQ(); } catch (e) { toast("พิมพ์แล้วแต่บันทึกสถานะไม่สำเร็จ: " + e.code, 4000); }
       }
       setTimeout(draw, 300);
     });
@@ -1907,7 +1911,7 @@ function renderLabels() {
       if (!confirm(`บันทึกว่าพิมพ์ฉลากแล้ว ${ids.length} ชิ้น?`)) return;
       try {
         await markPrinted(ids);
-        L.sel.clear(); toast("บันทึกแล้ว"); setTimeout(draw, 300);
+        L.sel.clear(); saveQ(); toast("บันทึกแล้ว"); setTimeout(draw, 300);
       } catch (e) { toast("บันทึกไม่สำเร็จ: " + e.code); }
     });
   };
@@ -2149,7 +2153,9 @@ const HELP = [
       <li>📤 <b>ส่งไปแอปเครื่องพิมพ์</b> (แชร์รูปเข้าแอปของเครื่องพิมพ์ Bluetooth) · ⬇️ ดาวน์โหลดรูป · 🖨️ พิมพ์แผ่น A4</li>
       <li>พิมพ์เสร็จกด <b>✅ บันทึกว่าพิมพ์แล้ว</b></li>
     </ol>
-    <p class="muted">ในแอปเครื่องพิมพ์ให้พิมพ์จาก "รูปภาพ" และตั้งขนาดฉลากให้ตรงกับที่เลือก ไม่ต้องย่อ/ขยายรูป</p>`],
+    <p class="muted">ในแอปเครื่องพิมพ์ให้พิมพ์จาก "รูปภาพ" และตั้งขนาดฉลากให้ตรงกับที่เลือก ไม่ต้องย่อ/ขยายรูป</p>
+    <p><b>คิวพิมพ์ (ตั้งแต่ v6.2)</b> หน้าฉลากเริ่มว่าง เลือกเองว่าจะพิมพ์อะไร · เพิ่มเข้าคิวได้จาก: ค้นหาในหน้าฉลาก · ปุ่ม 🏷 พิมพ์ฉลาก ในหน้าของเล่น · ปุ่ม 🏷 เข้าคิวพิมพ์ ในหน้ารายการ (เอาทุกชิ้นที่กรองอยู่) · ปุ่ม 🏷 ฉลากของในนี้ ในหน้าที่เก็บ · กด ✕ เอาออก · พิมพ์เสร็จระบบบันทึก "พิมพ์แล้ว" และเอาออกจากคิวเอง · คิวเก็บในมือถือแต่ละเครื่อง</p>
+    <p><b>สถานะพิมพ์แล้ว</b> ดูได้ในหน้าของเล่น (พร้อมวันที่) · ป้าย "🏷 เคยพิมพ์แล้ว" ในคิว · ป้าย "🏷 พิมพ์แล้ว" บนการ์ดหน้ารายการ</p>`],
   ["🖨 เครื่องพิมพ์ Niimbot D11", `
     <p>พิมพ์ตรงจากแอปผ่านบลูทูธ ใช้ได้กับ <b>Chrome บน Android</b> (iPhone/Safari ไม่รองรับ ให้ใช้ทางสำรอง)</p>
     <ol>
@@ -2179,6 +2185,7 @@ const HELP = [
     </ul>`],
 ];
 const CHANGELOG = [
+  ["6.2", "หน้าฉลากเป็นคิวพิมพ์ที่ผู้ใช้เลือกเอง (เริ่มว่าง เก็บแยกต่อมือถือ) · สถานะพิมพ์แล้วพร้อมวันที่ · ปุ่มตัวเลือกขนาดคงที่ไม่ขยับตอนเลือก · ปุ่มชนิดที่เก็บไม่มีรูป"],
   ["6.1", "หน้ารายการ: ป้ายบนรูปเรียงบรรทัดละป้ายชิดซ้าย ตัวเล็กลง ไม่บังรูป"],
   ["6.0", "สีม่วงหลักเข้มขึ้น 1 ขั้น ตัวหนังสือบนปุ่มที่เลือก ปุ่มหลัก และหัวแอปเป็นสีขาว"],
   ["5.9", "ม่วงพาสเทลกลางสีเดียวทั้งแอป ตัวหนังสือเข้ม · มุมโค้งน้อยลง ปุ่มแยกด้วยสี · ช่องติ๊กสี่เหลี่ยมมาตรฐาน · ป้ายบนการ์ดไม่ทับกัน"],
